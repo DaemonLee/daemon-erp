@@ -24,9 +24,9 @@ $wip = "c:\bs\wip"
 if ($onlyjar) {
 
 # create jar only patch zip file
-$jaronly = "blueseer.jaronly." + $version + "." + $patch  + ".zip"
+$jaronly = "daemon-erp.jaronly." + $version + "." + $patch  + ".zip"
 rm $wip\$jaronly
-compress-archive -update -path ..\dist\blueseer.jar -destinationpath $wip\$jaronly
+compress-archive -update -path ..\dist\daemon-erp.jar -destinationpath $wip\$jaronly
 compress-archive -update -path ..\dist\bsmf.jar -destinationpath $wip\$jaronly
 compress-archive -update -path instructions.txt -destinationpath $wip\$jaronly
 
@@ -35,23 +35,23 @@ exit
 }
 
 # create jar only patch zip file
-$jaronly = "blueseer.jaronly." + $version + "." + $patch  + ".zip"
+$jaronly = "daemon-erp.jaronly." + $version + "." + $patch  + ".zip"
 rm $wip\$jaronly
-compress-archive -update -path ..\dist\blueseer.jar -destinationpath $wip\$jaronly
+compress-archive -update -path ..\dist\daemon-erp.jar -destinationpath $wip\$jaronly
 compress-archive -update -path ..\dist\bsmf.jar -destinationpath $wip\$jaronly
 compress-archive -update -path instructions.txt -destinationpath $wip\$jaronly
 
 # create jar and jasper patch zip file
-$jaronly = "blueseer.base.patch.zip"
-$jaronly = "blueseer.base.patch." + $version + "." + $patch  + ".zip"
+$jaronly = "daemon-erp.base.patch.zip"
+$jaronly = "daemon-erp.base.patch." + $version + "." + $patch  + ".zip"
 rm $wip\$jaronly
-compress-archive -update -path ..\dist\blueseer.jar -destinationpath $wip\$jaronly
+compress-archive -update -path ..\dist\daemon-erp.jar -destinationpath $wip\$jaronly
 compress-archive -update -path ..\sf\jasper -destinationpath $wip\$jaronly
 
 
-rm blueseer.patch.*.zip
+rm daemon-erp.patch.*.zip
 $patchdir = "patchV" + $version + "P" + $pc
-$patchmain = "blueseer.patch.ver." + $version + "." + "zip"
+$patchmain = "daemon-erp.patch.ver." + $version + "." + "zip"
 mkdir $patchdir
 mkdir $patchdir\dist
 cp ..\.patch $patchdir\
@@ -65,11 +65,11 @@ cp ..\sf\zebra $patchdir\ -recurse
 cp ..\sf\edi\maps $patchdir\ -recurse
 # cp ..\dist $patchdir\ -recurse
 cp ..\dist\bsmf.jar $patchdir\dist\bsmf.jar
-cp ..\dist\blueseer.jar $patchdir\dist\blueseer.jar
+cp ..\dist\daemon-erp.jar $patchdir\dist\daemon-erp.jar
 compress-archive -force -path $patchdir -destinationpath $wip\$patchmain
 rmdir $patchdir -force -recurse
 
-$myzip = "blueseer.server.mysql.win.v" + $version + ".zip"
+$myzip = "daemon-erp.server.mysql.win.v" + $version + ".zip"
 rm $wip\$myzip
 compress-archive -path ..\sf\zebra -destinationpath $wip\$myzip
 compress-archive -update -path ..\sf\conf,..\sf\attachments,..\sf\logs,..\sf\patches,..\sf\temp,..\sf\custom,..\sf\jasper,..\sf\data,..\sf\edi,..\sf\images -destinationpath $wip\$myzip
@@ -81,7 +81,7 @@ compress-archive -update -path bslogging.properties -destinationpath $wip\$myzip
 compress-archive -update -path ..\.patch -destinationpath $wip\$myzip
 compress-archive -update -path ..\jre26 -destinationpath $wip\$myzip
 
-$myzip = "blueseer.sqlite.win.v" + $version + ".zip"
+$myzip = "daemon-erp.sqlite.win.v" + $version + ".zip"
 rm $wip\$myzip
 compress-archive -path ..\sf\zebra -destinationpath $wip\$myzip
 compress-archive -update -path ..\sf\conf,..\sf\attachments,..\sf\logs,..\sf\patches,..\sf\temp,..\sf\custom,..\sf\jasper,..\sf\data,..\sf\edi,..\sf\images -destinationpath $wip\$myzip

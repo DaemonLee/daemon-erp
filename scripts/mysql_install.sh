@@ -95,7 +95,7 @@ export MYSQL_PWD
 
 echo ""
 echo ""
-echo "creating blueseer config file...."
+echo "creating DaemonERP config file...."
 echo "DBTYPE=mysql" >bs.cfg
 echo "DB=$DB" >>bs.cfg
 echo "USER=bs_user" >>bs.cfg
@@ -137,7 +137,7 @@ echo 'you may have to set perms to 755 on login.sh'
 echo ''
 echo ''
 echo 'Optionally...you can launch by typing the following at the command line: '
-echo 'NOTE:  make sure you are in the parent blueseer directory!! '
+echo 'NOTE:  make sure you are in the parent daemon-erp directory!! '
 echo ''
 echo ''
 echo 'jre26/bin/java -cp ".:dist/*" bsmf.MainFrame'

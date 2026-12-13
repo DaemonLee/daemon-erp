@@ -102,7 +102,7 @@ done < bs.cfg
 
 echo ""
 echo ""
-echo "creating blueseer config file...."
+echo "creating DaemonERP config file...."
 echo $vDBTYPE >bs.cfg
 echo $vDB >>bs.cfg
 echo $vUSER >>bs.cfg

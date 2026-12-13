@@ -4,18 +4,18 @@ IF "%HOUR:~0,1%" == " " SET HOUR=0%HOUR:~1,1%
 set mydate=%date:~10,4%%date:~4,2%%date:~7,2%%HOUR%%time:~3,2%
 echo %mydate%
 
-::  repofile is location of latest blueseer.jar...preferrably UNC path..i.e. \\someserver\somedir\blueseer.jar 
+::  repofile is location of latest daemon-erp.jar...preferrably UNC path..i.e. \\someserver\somedir\daemon-erp.jar 
 ::  uncomment below line to engage once UNC repo path is defined
-:: set "repofile=\\someserver\somedir\blueseer.jar"
+:: set "repofile=\\someserver\somedir\daemon-erp.jar"
 :: set "repofile2=\\someserver\somedir\bsmf.jar"
-set "destfile=C:\BlueSeer\dist\blueseer.jar"
-set "destfile2=C:\BlueSeer\dist\bsmf.jar"
+set "destfile=C:\DaemonERP\dist\daemon-erp.jar"
+set "destfile2=C:\DaemonERP\dist\bsmf.jar"
 
 IF EXIST "%repofile%" (
-    @echo "copying repo blueseer.jar".
+    @echo "copying repo daemon-erp.jar".
     copy /Y "%repofile%" "%destfile%"
 ) else (
-    @echo "repo file blueseer.jar does not exist...using current"
+    @echo "repo file daemon-erp.jar does not exist...using current"
 )
 IF EXIST "%repofile2%" (
     @echo "copying repo bsmf.jar".
@@ -63,7 +63,7 @@ goto :eof
 @echo "%mydate% patch trigger found...%PATCHDIR%" >>patchlog.txt
 if exist %PATCHDIR%\dist (
    xcopy %PATCHDIR%\dist dist /E /I /Y /Q 2>&1
-   @echo "%mydate% copying blueseer.jar to dist folder" >>patchlog.txt
+   @echo "%mydate% copying daemon-erp.jar to dist folder" >>patchlog.txt
 ) 
 if exist %PATCHDIR%\.patch (
    set /P PATCHVER=<%PATCHDIR%\.patch

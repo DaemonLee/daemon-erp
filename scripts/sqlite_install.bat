@@ -1,6 +1,6 @@
 @echo off
 
-@echo "Installing BlueSeer.... "
+@echo "Installing DaemonERP.... "
 @echo ""
 @echo ""
 
@@ -32,7 +32,7 @@ sqlite3.exe bsdb.db <sq.txt
 @echo ""
 @echo ""
 @echo "finished install..."
-@echo "BlueSeer should automatically start now..."
+@echo "DaemonERP should automatically start now..."
 @echo ""
 @echo ""
 @echo "Login = 'admin' and Password = 'admin'"

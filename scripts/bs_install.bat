@@ -118,9 +118,9 @@ mysql --defaults-extra-file=my.cnf  --local-infile -e "load data local infile 'p
 mysql --defaults-extra-file=my.cnf  --local-infile -e "load data local infile 'mockmstr.csv' replace into table mock_mstr fields terminated by ';' ignore 0 Lines; show errors;" %DB% 
 
 @echo "finished install..."
-@echo "BlueSeer should start now..."
+@echo "DaemonERP should start now..."
 @echo "Login = 'admin' and Password = 'admin'"
-@echo "If it does not start...click the 'login.bat' file in the blueseer dir"
+@echo "If it does not start...click the 'login.bat' file in the DaemonERP dir"
 
 ping -n 5 127.0.0.1 > nul
 

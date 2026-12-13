@@ -336,7 +336,7 @@ public class apiServer {
      
     public static class TestServlet extends HttpServlet
 {
-    private String greeting="BlueSeer API server says hello!";
+    private String greeting="DaemonERP API server says hello!";
     public TestServlet(){}
     public TestServlet(String greeting)
     {

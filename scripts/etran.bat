@@ -1,4 +1,4 @@
 @echo off
 rem -if, -of, -id, -od, -m, -x
-set javapath=C:\BlueSeer\jre17\bin
-%javapath%\java -cp ".;c:\bs\blueseer\scripts\test;c:\bs\blueseer\dist\*" com.blueseer.edi.EDIbs %*
+set javapath=C:\DaemonERP\jre17\bin
+%javapath%\java -cp ".;c:\bs\daemon-erp\scripts\test;c:\bs\daemon-erp\dist\*" com.blueseer.edi.EDIbs %*

@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "Installing BlueSeer.... "
+echo "Installing DaemonERP.... "
 echo ""
 echo ""
 

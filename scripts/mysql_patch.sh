@@ -6,7 +6,7 @@ echo ''
 echo ''
 echo ''
 echo "NOTE: This script loads patch related changes into "
-echo "your MySQL instance of the BlueSeer database bsdb. "
+echo "your MySQL instance of the DaemonERP database bsdb. "
 echo ""
 echo ""
 echo ""
@@ -25,7 +25,7 @@ export MYSQL_PWD
 
 echo ""
 echo ""
-echo "updating BlueSeer Schema....."
+echo "updating DaemonERP Schema....."
 mysql $DB -u $ROOT <.patchsqlv6.7
 
 

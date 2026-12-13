@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<project name="blueseer" default="main" basedir=".">
+<project name="daemon-erp" default="main" basedir=".">
      <!-- Sets variables which can later be used. -->
      <!-- The value of a property is accessed via ${} -->
      <property name="src.dir" location="src" />
@@ -51,7 +51,7 @@ includeantruntime="false" debug="true">
 
      <!--Creates the deployable jar file  -->
      <target name="jar" depends="compile">
-         <jar destfile="${dist.dir}\blueseer.jar" basedir="${build.dir}">
+         <jar destfile="${dist.dir}/daemon-erp.jar" basedir="${build.dir}">
                 <fileset dir="${src.dir}"
 includes="images/**/*.png,images/**/*.gif,resources/**/*.properties" />
                 <!--    <fileset dir="${lib.dir}" includes="**/*.jar"/> -->

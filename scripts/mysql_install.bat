@@ -106,7 +106,7 @@ del my.cnf >nul 2>&1
 
 @echo "finished install..."
 @echo "Login = 'admin' and Password = 'admin'"
-@echo "Click the login.bat file in the BlueSeer Directory to log in"
+@echo "Click the login.bat file in the DaemonERP Directory to log in"
 
 ping -n 5 127.0.0.1 > nul
 

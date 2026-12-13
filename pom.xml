@@ -3,12 +3,12 @@
   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>blueseer</groupId>
-  <artifactId>blueseer</artifactId>
-  <version>8.0</version>
+  <groupId>com.daemon.erp</groupId>
+  <artifactId>daemon-erp</artifactId>
+  <version>1.0.0-SNAPSHOT</version>
 
-  <name>blueseer</name>
-  <url>http://www.blueseer.com</url>
+  <name>DaemonERP</name>
+  <description>Daemon Enterprise Resource Planning (Daemon智能制造管理平台)</description>
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -480,6 +480,7 @@
       <artifactId>junit-jupiter-params</artifactId>
     </dependency>
 
+    <!-- 上游 bsmf 桌面框架二进制依赖：一期保留，用于兼容 bsmf.MainFrame 与反射加载机制 -->
     <dependency>
     <groupId>com.blueseer.bsmf</groupId>
     <artifactId>bsmf</artifactId>
@@ -525,6 +526,8 @@
 
 
   <build>
+
+  <finalName>daemon-erp</finalName>
 
   <sourceDirectory>${basedir}/src</sourceDirectory>
 

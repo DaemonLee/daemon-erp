@@ -1,6 +1,6 @@
 #!/bin/bash
 
-#program assumes you are in directory "blueseer"...where you 'should' have
+#program assumes you are in directory "daemon-erp"...where you 'should' have
 #extracted the tar file contents to.   A sub dir 'data' should exist
 
 #echo -n "Enter the username for this workstation: "
@@ -26,7 +26,7 @@ DB=bsdb
 MYSQL_PWD=$PASS
 export MYSQL_PWD
 
-echo "creating blueseer config file...."
+echo "creating DaemonERP config file...."
 echo "DBTYPE=mysql" >>bs.cfg
 echo "DB=$DB" >>bs.cfg
 echo "USER=bs_user" >>bs.cfg
@@ -103,7 +103,7 @@ mysql -local-infile -e "load data local infile 'cmedimstr.csv' replace into tabl
 
 echo 'done with install'
 echo 'you can launch by typing the following at the command line: '
-echo 'java -jar dist/blueseer.jar'
+echo 'java -cp "dist/*" bsmf.MainFrame'
 echo ''
 echo 'NOTE:'
 echo 'login and password are admin and admin respectively'

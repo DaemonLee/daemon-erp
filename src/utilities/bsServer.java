@@ -304,7 +304,7 @@ public class bsServer {
     
     public static class TestServlet extends HttpServlet
 {
-    private String greeting="BlueSeer (bsServer) server says hello!";
+    private String greeting="DaemonERP (bsServer) server says hello!";
     public TestServlet(){}
     public TestServlet(String greeting)
     {

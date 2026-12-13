@@ -5,10 +5,10 @@ After=network.target
 Requires=network.target
 
 [Service]
-WorkingDirectory=/opt/blueseer/
-ExecStart=/opt/blueseer/bsapi.service.sh
-StandardOutput=/opt/blueseer/logs/bsapi.log
-StandardError=/opt/blueseer/logs/bsapi_error.log
+WorkingDirectory=/opt/daemon-erp/
+ExecStart=/opt/daemon-erp/bsapi.service.sh
+StandardOutput=/opt/daemon-erp/logs/bsapi.log
+StandardError=/opt/daemon-erp/logs/bsapi_error.log
 SyslogIdentifier=bsapi
 TimeoutStartSec=1000s
 Restart=on-failure

@@ -230,7 +230,7 @@ public class About extends javax.swing.JPanel {
         jTextArea2.setEditable(false);
         jTextArea2.setColumns(20);
         jTextArea2.setRows(5);
-        jTextArea2.setText("\nBlueSeer ERP was developed to provide the open source community with a free alternative to proprietary ERPs\nwith regards to both cost and customization capability.   For more information, you can visit the application project\nsite hosted on github or the primary website shown below.   There exists forums to submit issues, discussions, or feedback\nat these locations.\n\nWebsite:\t\twww.blueseer.com\nProject Site:\t\thttps://github.com/BlueSeerERP   \nEmail:\t\tsupport@blueseer.com\nCreator:\t\tTerry Evans Vaughn\nLanguage:\t\tJava\nDatabase:\t\tSQLite,MySQL\nSource:\t\thttps://github.com/BlueSeerERP/blueseer\n");
+        jTextArea2.setText("\nDaemonERP (Daemon智能制造管理平台 / Daemon Enterprise Resource Planning) is a manufacturing-oriented\nERP platform for production, supply chain and enterprise resource management.   This 1.0.0-SNAPSHOT\nbaseline is derived from the open source BlueSeer ERP project and retains its original ERP business\nmodules, database schema and desktop framework for compatibility.\n\nProject:\t\tDaemonERP 1.0.0-SNAPSHOT\nLanguage:\t\tJava\nDatabase:\t\tSQLite,MySQL\nLicense:\t\tMIT License (see LICENSE)\nUpstream Project:\thttps://github.com/BlueSeerERP/blueseer\nUpstream Creator:\tTerry Evans Vaughn\n\nDaemonERP is an independent project and is not affiliated with or endorsed by BlueSeer LLC.\n");
         jScrollPane2.setViewportView(jTextArea2);
 
         javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);

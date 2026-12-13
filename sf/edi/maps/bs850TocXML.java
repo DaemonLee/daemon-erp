@@ -15,7 +15,7 @@ mapSegment("cXML:Header:From:Credential","title","commID");
 commitSegment("cXML:Header:From:Credential");
 
 mapSegment("cXML:Header:To:Credential","Identity",getInputISA(8).trim());
-mapSegment("cXML:Header:To:Credential","domain","BlueSeerCo");
+mapSegment("cXML:Header:To:Credential","domain","DaemonERPCo");
 mapSegment("cXML:Header:To:Credential","title","commID");
 commitSegment("cXML:Header:To:Credential");
 

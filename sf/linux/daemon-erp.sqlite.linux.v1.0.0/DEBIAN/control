@@ -1,0 +1,5 @@
+Package: daemon-erp
+Version: 1.0.0
+Architecture: all
+Maintainer: DaemonERP Project
+Description: Daemon Enterprise Resource Planning for manufacturing

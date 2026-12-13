@@ -14,7 +14,7 @@ echo "patch execution timestamp: %mydate%" >>patch.log
 cls
 @echo ""
 @echo ""
-@echo "BlueSeer Software Patch/Upgrade Delivery Script" 
+@echo "DaemonERP Software Patch/Upgrade Delivery Script" 
 @echo ""
 @echo ""
 
@@ -44,14 +44,14 @@ goto eof
 
 :libinstall
 cd %~dp0
-@echo "Checking if blueseer patch directory structure is correct"
+@echo "Checking if daemon-erp patch directory structure is correct"
 if exist ..\..\dist (
-@echo "BlueSeer directory structure is correct...continuing"
+@echo "DaemonERP directory structure is correct...continuing"
 ping -n 7 127.0.0.1 > nul
 ) else (
-@echo "blueseer patch structure is incorrect...exiting"
-@echo "patch must be unzipped and placed in blueseer\patches folder as blueseer\patches\<newpatchdir>"
-@echo "blueseer patch structure is incorrect...exiting" >>patch.log 2>&1
+@echo "daemon-erp patch structure is incorrect...exiting"
+@echo "patch must be unzipped and placed in daemon-erp\patches folder as daemon-erp\patches\<newpatchdir>"
+@echo "daemon-erp patch structure is incorrect...exiting" >>patch.log 2>&1
 ping -n 7 127.0.0.1 > nul
 exit
 )
@@ -74,13 +74,13 @@ copy %~dp0\zebra ..\..\zebra >>patch.log 2>&1
 set /a "errors=%errors%+1"
 )
 
-@echo "copying blueseer.jar to dist folder"
-if exist %~dp0\dist\blueseer.jar (
-copy %~dp0\dist\blueseer.jar ..\..\dist\ >>patch.log 2>&1
-@echo "copying blueseer.jar to dist folder" >>patch.log 2>&1
+@echo "copying daemon-erp.jar to dist folder"
+if exist %~dp0\dist\daemon-erp.jar (
+copy %~dp0\dist\daemon-erp.jar ..\..\dist\ >>patch.log 2>&1
+@echo "copying daemon-erp.jar to dist folder" >>patch.log 2>&1
 ) else (
-@echo "ERROR: source file blueseer.jar does not exist" 
-@echo "ERROR: source file blueseer.jar does not exist" >>patch.log 2>&1
+@echo "ERROR: source file daemon-erp.jar does not exist" 
+@echo "ERROR: source file daemon-erp.jar does not exist" >>patch.log 2>&1
 set /a "errors=%errors%+1"
 )
 

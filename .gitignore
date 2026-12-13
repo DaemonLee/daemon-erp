@@ -1,3 +1,4 @@
+# Build output
 build
 nbbuild
 dist
@@ -10,7 +11,46 @@ jre17
 jre26
 test
 !scripts/build.xml
+
+# IDE / OS
 nbproject/private/
 .nb-gradle/
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+.DS_Store
+Thumbs.db
+*.swp
+.screenshots/
+
+# Java build / runtime artifacts
+*.class
+*.hprof
+hs_err_pid*
+replay_pid*
+surefire-reports/
+out/
+bin/
+*.log
+logs/
+temp/
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Release archives
+scripts/Output/
 *.zip
 *.deb
+*.exe
+*.msi
+*.dmg
+
+# Local credentials / overrides
+.env
+bs.cfg.local
+*.local

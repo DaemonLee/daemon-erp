@@ -1,6 +1,6 @@
 @echo off
 
-@echo "Refresh a BlueSeer 7.0 test instance.... "
+@echo "Refresh a DaemonERP test instance.... "
 @echo ""
 @echo ""
 

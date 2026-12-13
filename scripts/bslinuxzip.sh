@@ -7,10 +7,10 @@ if (( $# == 0 )); then
     exit 1
 fi
 
-jaronly="blueseer.jaronly.8.0.$1.zip"
+jaronly="daemon-erp.jaronly.1.0.0.$1.zip"
 ## creation of generic zip for both sqlite and mysql versions
 bsdir=$(pwd)
-bszip="blueseer.generic.linux.v8.0.zip"
+bszip="daemon-erp.generic.linux.v1.0.0.zip"
 rm -f $bszip
 cd ../sf
 zip ../scripts/$bszip jasper/*
@@ -39,7 +39,7 @@ zip -u $bszip controlM.sh
 zip -u $bszip bsapi.service
 zip -u $bszip bsapi.service.sh
 
-zip -j $jaronly /home/vcs/bs/blueseer/dist/blueseer.jar /home/vcs/bs/blueseer/dist/bsmf.jar
+zip -j $jaronly /home/vcs/bs/daemon-erp/dist/daemon-erp.jar /home/vcs/bs/daemon-erp/dist/bsmf.jar
 
 cd /home/vcs
 zip -ru $bsdir/$bszip jre26/*

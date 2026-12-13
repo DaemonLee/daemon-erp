@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "Patch Installation for BlueSeer Version 6.7" 
+echo "Patch Installation for DaemonERP Version 1.0.0" 
 
 echo ""
 echo ""
@@ -28,14 +28,14 @@ then
 	cp -r $currdir/zebra ../../zebra
 	echo "copying jar files..."
 	sleep 2
-	cp -r $currdir/dist/blueseer.jar ../../dist/
+	cp -r $currdir/dist/daemon-erp.jar ../../dist/
 	cp -r $currdir/dist/bsmf.jar ../../dist/
 	echo "copying patch number..."
 	sleep 2
 	cp -r $currdir/.patch ../../
 else
 	echo "patch is not being executed from proper directory"
-	echo "patch needs to be ran from blueseer parentdir/patches/<patchdir>"
+	echo "patch needs to be ran from daemon-erp parentdir/patches/<patchdir>"
 	sleep 5
 fi
 

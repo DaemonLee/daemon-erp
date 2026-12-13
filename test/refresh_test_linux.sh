@@ -1,6 +1,6 @@
 #!/bin/bash
 
-echo "refreshing BlueSeer test instance"
+echo "refreshing DaemonERP test instance"
 
 currdir=$(basename "$PWD")
 if [[ $currdir != "test" ]];
