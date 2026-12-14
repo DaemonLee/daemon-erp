@@ -9,8 +9,26 @@ jre11
 jre16
 jre17
 jre26
-test
 !scripts/build.xml
+
+# Local runnable instances (safe dev instance, backups, scratch)
+/dev/
+test/build/
+test/dist/
+test/data/
+test/edi/
+test/jasper/
+test/zebra/
+test/images/
+test/logs/
+test/temp/
+test/conf/
+test/attachments/
+test/custom/
+test/patches/
+test/bs.cfg
+test/.patch
+test/bslogging.properties
 
 # IDE / OS
 nbproject/private/

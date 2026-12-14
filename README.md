@@ -73,86 +73,128 @@ DaemonERP 面向离散制造与流程制造企业，围绕财务、供应链、�
 ├── lib/                       # 本地依赖与 bsmf.jar 桌面框架
 ├── sf/                        # 运行期数据、配置、报表、标签、EDI、图片等资源
 ├── scripts/                   # 安装、打包、补丁、服务、配置脚本
-├── test/                      # 本地测试实例初始化脚本
+├── scripts/dev/               # 本阶段新增：构建/初始化/启动/重置/验证脚本
+├── tests/                     # JUnit 5 自动化测试（可提交）
+├── dev/                       # 本地开发实例与备份（.gitignore 忽略）
+├── test/                      # 原生测试实例脚本与运行目录
 ├── nbproject/                 # NetBeans 工程配置
 ├── build.xml                  # Ant 构建脚本
 ├── pom.xml                    # Maven 构建脚本
 ├── LICENSE                    # MIT 许可证
 ├── TRADEMARK_POLICY.md        # 上游商标政策原文
-└── docs/brand-compatibility.md# 品牌与技术标识兼容性登记
+├── docs/brand-compatibility.md    # 品牌与技术标识兼容性登记
+└── docs/engineering-baseline.md   # 工程基线、构建、实例、测试与验证边界
 ```
 
 ## 五、开发环境与运行要求
 
-- **JDK**：上游工程声明使用 JDK 26 构建；`pom.xml` 当前仍配置 `maven.compiler.release=26`，本阶段未调整第三方依赖和 JDK 要求。
-- **本机验证环境**：macOS + OpenJDK 21。使用 JDK 21 对全部源码执行 `--release 21` 编译成功（3673 个 class），说明源码主体兼容 Java 21。
-- **图形界面**：Swing 桌面应用，需要可用图形会话。
-- **数据库**：默认 SQLite，无需独立数据库服务；MySQL 模式需要 MySQL 服务。
-- **构建工具**：Maven 或 Ant 或 NetBeans。当前环境未安装 Ant，Maven 构建受 JDK 26、macOS SWT profile 与部分依赖版本差异影响，详见“构建与启动”。
+- **JDK**：本阶段目标开发与运行环境为 **JDK 21**（本机验证 OpenJDK 21.0.10）。
+- **Maven**：主要构建工具，要求 Maven 3.9+（本机验证 3.9.14）。
+- **图形界面**：Swing 桌面应用，需要可用图形会话；无图形环境可使用 `--diagnose` 做启动诊断。
+- **数据库**：默认 SQLite，无需独立数据库服务；MySQL 模式保留，需要 MySQL 服务。
+- **平台**：本阶段在 macOS aarch64 完成实际构建、测试与启动验证；Windows、Linux 未实机验证。
+- **原生兼容**：Apache Ant 与 NetBeans 工程配置保留，不作为本阶段主构建入口。
 
 ## 六、构建与启动
 
-### 6.1 Maven
+### 6.1 Maven 标准命令
 
 ```bash
-mvn -U package dependency:copy-dependencies -DoutputDirectory=./target/lib
-cd target
-java -cp "lib/*" bsmf.MainFrame
+mvn clean compile
+mvn test
+mvn clean package
 ```
 
-Maven 产物名称为 `daemon-erp.jar`，依赖被复制到 `target/lib`。如果本机 JDK 低于 26，需要通过命令行覆盖编译版本（例如 `-Dmaven.compiler.release=21`），并确保当前平台存在对应的 SWT profile。
+主要产物：
 
-> 当前 `pom.xml` 仍包含上游遗留的 Jetty 12.1.14 依赖坐标，该版本在 Maven Central 不可解析；macOS 也没有预置 SWT profile。本阶段未擅自升级或替换依赖，Maven 依赖治理留待后续阶段。本机已使用 Ant + JDK 21 完成全量编译与 `daemon-erp.jar` 打包验证。
+```text
+target/
+├── daemon-erp.jar
+├── lib/                       # 运行依赖 + bsmf.jar
+├── data/ images/ jasper/ edi/ zebra/ conf/ logs/ temp/ attachments/
+└── bs.cfg
+```
 
-### 6.2 Ant
-
-1. 修改 `build.xml` 中的 `JDK` 属性为本机 JDK 路径。
-2. 执行：
+`daemon-erp.jar` 的 Manifest 主类为 `com.daemon.erp.dev.DaemonErpLauncher`，它完成启动诊断后委托 `bsmf.MainFrame`。由于 `bsmf.jar` 以 system scope 参与编译，推荐使用 `scripts/dev/start.sh` 启动，或在 `target` 目录执行：
 
 ```bash
-ant main
-cd test
-./refresh_test_linux.sh      # Linux/macOS
-# 或 refresh_test_win.bat    # Windows
-cd ..
-ant run
+java -cp "daemon-erp.jar:lib/*" com.daemon.erp.dev.DaemonErpLauncher
 ```
 
-Ant 产物名称为 `test/dist/daemon-erp.jar`，同时会把 `lib` 下的依赖复制到 `test/dist`。
+> `java -jar target/daemon-erp.jar` 不会自动包含 system scope 的 `bsmf.jar`，不作为推荐入口。
 
-### 6.3 NetBeans
-
-1. 使用 NetBeans 打开项目根目录。
-2. 将运行工作目录设置为 `test`。
-3. 执行构建并运行。默认登录账号为 `admin` / `admin`。
-
-### 6.4 本机已验证的开发编译方式
+### 6.2 统一开发脚本
 
 ```bash
-mkdir -p /tmp/daemon-build
-javac -d /tmp/daemon-build --release 21 -encoding UTF-8 -cp "lib/*" $(find src -name '*.java')
-cd test
-java -Djava.util.logging.config.file=bslogging.properties \
-     -cp "/tmp/daemon-build:../src:../lib/*" bsmf.MainFrame
+scripts/dev/build.sh                 # 构建
+scripts/dev/init.sh                  # 首次创建开发实例（默认 en）
+scripts/dev/init.sh --lang zh        # 使用中文模板
+scripts/dev/start.sh                 # 启动原生 Swing
+scripts/dev/start.sh --diagnose      # 只输出启动诊断
+scripts/dev/verify.sh                # 校验实例
+scripts/dev/reset.sh                 # 确认后备份并重置
+scripts/dev/reset.sh --yes           # 非交互确认
 ```
 
-## 七、数据库初始化
+Windows 使用同目录的 `build.bat`、`init.bat`、`start.bat`、`reset.bat`、`verify.bat`。
 
-### 7.1 SQLite 本地测试实例
+### 6.3 Ant 兼容构建
+
+1. 修改根目录 `build.xml` 中的 `JDK` 属性为本机 JDK 路径。
+2. 执行 `ant main`，产物为 `test/dist/daemon-erp.jar`。
+3. 旧 `test/refresh_*.sh|bat` 仅作为历史测试实例脚本保留；推荐使用 `scripts/dev/` 的安全实例流程。
+
+### 6.4 NetBeans
+
+使用 NetBeans 打开项目根目录即可；运行工作目录应设置为开发实例目录（默认 `dev/instance`），而不是工程根目录。
+
+## 七、开发数据库初始化
+
+### 7.1 安全开发实例（推荐）
 
 ```bash
-cd test
-./refresh_test_linux.sh   # Linux/macOS
-# 或 refresh_test_win.bat # Windows
+scripts/dev/init.sh --lang en
+scripts/dev/verify.sh
+scripts/dev/start.sh
 ```
 
-脚本会复制 `sf/data`、`sf/edi`、`sf/jasper`、`sf/zebra`、`sf/images`、`sf/conf` 等运行资源，并生成 SQLite `bs.cfg`。默认数据库文件为 `data/en/bsdb.db`，默认账号 `admin` / `admin`。
+初始化行为：
 
-### 7.2 MySQL
+- 从 `sf/data` 模板创建 `dev/instance`；
+- 首次初始化不覆盖已有实例或已有数据库；
+- 生成 `bs.cfg`，数据库为 `data/<lang>/bsdb.db`；
+- 复制 `data/images/jasper/zebra/edi/conf/logs/temp/attachments/custom/patches`；
+- 执行 SQLite `PRAGMA integrity_check` 并校验用户、菜单、权限、组织等基础数据；
+- 默认管理员为 `admin / admin`，首次登录后请立即修改。
 
-使用 `scripts/bs_install.sh`（Linux）或 `scripts/bs_install.bat`（Windows）初始化 MySQL 数据库；也可参考 `scripts/mysql_install.*`、`scripts/mysql_schema.bat`。数据库名、用户、表结构在本阶段保持不变。
+### 7.2 重置与备份
 
-> 注意：`sf/data` 中的数据库结构与版本标识属于上游兼容数据，本阶段未修改表名、字段名、业务编码或历史数据。
+```bash
+scripts/dev/reset.sh          # 交互输入 yes
+scripts/dev/reset.sh --yes    # 非交互
+```
+
+重置前会复制到 `dev/backups/<instance>-<timestamp>`；只允许操作带 `.daemon-erp-instance` 标记的实例，避免误删其他目录。
+
+### 7.3 MySQL
+
+`scripts/bs_install.sh`、`scripts/bs_install.bat`、`scripts/mysql_install.*` 与 `scripts/mysql_schema.bat` 保留。本阶段未修改 MySQL 表结构，也未执行 MySQL 实库验证。
+
+### 7.4 自动化测试
+
+```bash
+mvn test
+```
+
+测试位于 `tests/com/daemon/erp/baseline/`，覆盖工程资源、SQLite、原生业务查询、登录初始化数据、实例安全、事务、启动只读性、敏感信息基线与 Jasper 报表一致性。详细说明见 [docs/engineering-baseline.md](docs/engineering-baseline.md)。
+
+### 7.5 日志与常见问题
+
+- 启动诊断写入 `<实例>/logs/daemon-erp-startup.log`，包含 Java 版本、工作目录、配置位置、数据库类型与文件位置。
+- `Error: Cannot read bs.cfg`：未从实例目录启动，请使用 `scripts/dev/start.sh`。
+- 数据库文件不存在：先执行 `scripts/dev/init.sh`。
+- 首次登录弹出国家/币种选择：选择目标国家后提交；模板数据库默认未预置币种。
+- 登录失败时程序不会输出明文密码；如需排查，请查看启动日志与 `data/sys.log`。
 
 ## 八、后续发展方向（规划，尚未实现）
 
@@ -176,7 +218,9 @@ cd test
 - 上游项目：BlueSeer ERP
 - 上游仓库：<https://github.com/BlueSeerERP/blueseer>
 - 上游主分支：`bsmaster`
-- 本次改造基线提交：`17a891d1857df02f868f64ae8fc769531beff47a`（上游版本 8.0）
+- 上游来源基线提交：`17a891d1857df02f868f64ae8fc769531beff47a`
+- DaemonERP 工程基线提交：`14485e84`（第一阶段初始化提交）
+- 上游兼容版本：数据库 `ov_ctrl.ov_version=7.0`；`OVData.major=8.0` 为上游代码常量
 - 上游作者与版权：Terry Evans Vaughn
 - 上游商标与 Logo 政策：[TRADEMARK_POLICY.md](TRADEMARK_POLICY.md)
 

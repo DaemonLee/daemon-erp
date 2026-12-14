@@ -12,7 +12,7 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <maven.compiler.release>26</maven.compiler.release>
+    <maven.compiler.release>21</maven.compiler.release>
   </properties>
 
 
@@ -52,6 +52,13 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>2.22.4</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 
@@ -61,17 +68,10 @@
  
 
   <dependencies>
-  <dependency>
-    <groupId>${swt.groupId}</groupId>
-    <artifactId>${swt.artifactId}</artifactId>
-    <version>${swt.version}</version>
-  </dependency>
-
 <dependency>
     <groupId>javax.servlet</groupId>
     <artifactId>javax.servlet-api</artifactId>
     <version>3.1.0</version>
-    <scope>provided</scope>
 </dependency>
 
 <dependency>
@@ -163,7 +163,7 @@
 <dependency>
     <groupId>org.apache.commons</groupId>
     <artifactId>commons-lang3</artifactId>
-    <version>[3.18.0,)</version>
+    <version>3.18.0</version>
 </dependency>
 
 
@@ -177,14 +177,6 @@
     <groupId>org.apache.commons</groupId>
     <artifactId>commons-pool2</artifactId>
     <version>2.11.1</version>
-</dependency>
-
-<dependency>
-  <groupId>com.fasterxml.jackson</groupId>
-  <artifactId>jackson-bom</artifactId>
-  <version>2.22.4</version>
-  <type>pom</type>
-  <scope>import</scope>
 </dependency>
 
 <dependency>
@@ -253,7 +245,7 @@
 <dependency>
     <groupId>net.sf.jasperreports</groupId>
     <artifactId>jasperreports</artifactId>
-    <version>7.0.7</version>
+    <version>6.20.6</version>
 </dependency>
 
 <dependency>
@@ -293,12 +285,6 @@
     <version>3.4.3</version>
 </dependency>
 
-
-<dependency>
-    <groupId>org.jfree</groupId>
-    <artifactId>swtgraphics2d</artifactId>
-    <version>1.1.0</version>
-</dependency>
 <!--
 <dependency>
     <groupId>org.jfree</groupId>
@@ -416,50 +402,50 @@
 <dependency>
     <groupId>org.eclipse.jetty</groupId>
     <artifactId>jetty-servlet</artifactId>
-    <version>12.1.14</version>
+    <version>9.4.31.v20200723</version>
 </dependency>
 
 <dependency>
     <groupId>org.eclipse.jetty</groupId>
     <artifactId>jetty-http</artifactId>
-    <version>12.1.14</version>
+    <version>9.4.31.v20200723</version>
 </dependency>
 
 <dependency>
     <groupId>org.eclipse.jetty</groupId>
     <artifactId>jetty-io</artifactId>
-    <version>12.1.14</version>
+    <version>9.4.31.v20200723</version>
 </dependency>
 
 <dependency>
     <groupId>org.eclipse.jetty</groupId>
     <artifactId>jetty-security</artifactId>
-    <version>12.1.14</version>
+    <version>9.4.31.v20200723</version>
 </dependency>
 
 <dependency>
     <groupId>org.eclipse.jetty</groupId>
     <artifactId>jetty-server</artifactId>
-    <version>12.1.14</version>
+    <version>9.4.31.v20200723</version>
 </dependency>
 
 
 <dependency>
     <groupId>org.eclipse.jetty</groupId>
     <artifactId>jetty-util</artifactId>
-    <version>12.1.14</version>
+    <version>9.4.31.v20200723</version>
 </dependency>
 
 <dependency>
     <groupId>org.eclipse.jetty</groupId>
     <artifactId>jetty-webapp</artifactId>
-    <version>12.1.14</version>
+    <version>9.4.31.v20200723</version>
 </dependency>
 
 <dependency>
     <groupId>org.eclipse.jetty</groupId>
     <artifactId>jetty-xml</artifactId>
-    <version>12.1.14</version>
+    <version>9.4.31.v20200723</version>
 </dependency>
 
 
@@ -468,16 +454,22 @@
     <dependency>
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>
-      <version>[4.13.1,)</version>
+      <version>4.13.2</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-api</artifactId>
+      <scope>test</scope>
     </dependency>
-    <!-- Optionally: parameterized tests support -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-params</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter-engine</artifactId>
+      <scope>test</scope>
     </dependency>
 
     <!-- 上游 bsmf 桌面框架二进制依赖：一期保留，用于兼容 bsmf.MainFrame 与反射加载机制 -->
@@ -493,49 +485,23 @@
 
   </dependencies>
 
-<profiles>
-  <profile>  
-    <id>windows</id>
-    <activation>
-      <os>
-        <name>Windows 10</name>
-        <arch>amd64</arch>
-      </os>
-    </activation>
-    <properties>
-      <swt.groupId>org.eclipse.platform</swt.groupId>
-      <swt.artifactId>org.eclipse.swt.win32.win32.x86_64</swt.artifactId>
-      <swt.version>3.129.0</swt.version>
-    </properties>
-  </profile>
-  <profile>
-        <id>linux-x86_64</id>
-        <activation>
-            <os>
-                <name>linux</name>
-                <arch>amd64</arch>
-            </os>
-        </activation>
-        <properties>
-            <swt.groupId>org.eclipse.swt</swt.groupId>
-            <swt.artifactId>org.eclipse.swt.gtk.linux.x86_64</swt.artifactId>
-            <swt.version>4.3</swt.version>
-        </properties>
-    </profile>
-</profiles>
-
 
   <build>
 
   <finalName>daemon-erp</finalName>
 
   <sourceDirectory>${basedir}/src</sourceDirectory>
+  <testSourceDirectory>${basedir}/tests</testSourceDirectory>
 
 
   <resources>
   <resource>
    <directory>src/resources</directory>
    <targetPath>resources</targetPath>
+  </resource>
+  <resource>
+   <directory>src/images</directory>
+   <targetPath>images</targetPath>
   </resource>
   </resources>
 
@@ -561,12 +527,30 @@
         <plugin>
           <artifactId>maven-surefire-plugin</artifactId>
           <version>3.3.0</version>
+          <configuration>
+            <useModulePath>false</useModulePath>
+            <systemPropertyVariables>
+              <java.awt.headless>true</java.awt.headless>
+              <daemon.erp.root>${project.basedir}</daemon.erp.root>
+            </systemPropertyVariables>
+          </configuration>
         </plugin>
         <plugin>
           <artifactId>maven-jar-plugin</artifactId>
           <version>3.4.2</version>
           <configuration>
-            <outputDirectory>./target/lib</outputDirectory>
+            <archive>
+              <manifest>
+                <mainClass>com.daemon.erp.dev.DaemonErpLauncher</mainClass>
+                <addClasspath>true</addClasspath>
+                <classpathPrefix>lib/</classpathPrefix>
+              </manifest>
+              <manifestEntries>
+                <Implementation-Title>DaemonERP</Implementation-Title>
+                <Implementation-Version>${project.version}</Implementation-Version>
+                <Implementation-Vendor>DaemonERP</Implementation-Vendor>
+              </manifestEntries>
+            </archive>
           </configuration>
         </plugin>
         <plugin>
@@ -596,13 +580,15 @@
                 <goal>copy-dependencies</goal>
                </goals>
             <configuration>
-              <outputDirectory>${project.build.directory}/mylib</outputDirectory>
+              <outputDirectory>${project.build.directory}/lib</outputDirectory>
+              <includeScope>runtime</includeScope>
             </configuration>
             </execution>
             </executions>
         </plugin>
         <plugin>
             <artifactId>maven-resources-plugin</artifactId>
+            <version>3.4.0</version>
             <executions>
             <execution>
                <id>copy-resources</id>
@@ -748,6 +734,25 @@
 		</resources>
             </configuration>
             </execution>
+            <execution>
+               <id>copy-local-bsmf</id>
+               <phase>prepare-package</phase>
+               <goals>
+                <goal>copy-resources</goal>
+               </goals>
+            <configuration>
+              <outputDirectory>${project.build.directory}/lib</outputDirectory>
+		<resources>
+		<resource>
+		<directory>lib</directory>
+                <includes>
+                    <include>bsmf.jar</include>
+                </includes>
+		<filtering>false</filtering>
+		</resource>
+		</resources>
+            </configuration>
+            </execution>
 	    <execution>
             <id>copy-bs.cfg</id>
             <phase>prepare-package</phase>
@@ -773,6 +778,23 @@
         </plugin>
       </plugins>
     </pluginManagement>
+    <plugins>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <artifactId>maven-jar-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <artifactId>maven-resources-plugin</artifactId>
+      </plugin>
+      <plugin>
+        <artifactId>maven-dependency-plugin</artifactId>
+      </plugin>
+    </plugins>
   </build>
 
 

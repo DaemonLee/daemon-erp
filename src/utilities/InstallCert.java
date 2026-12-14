@@ -108,7 +108,7 @@ public class InstallCert {
     }
 
     X509Certificate cert = chain[k];
-    String alias = "daemon-erp-" + host + "-" + (k + 1);
+    String alias = "blueseer-" + host + "-" + (k + 1);
     ks.setCertificateEntry(alias, cert);
 
     OutputStream out = new FileOutputStream(file);

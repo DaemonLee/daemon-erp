@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# 历史发行脚本（源自上游 BlueSeer Debian 打包流程）。
+# 其中 /home/vcs 为原作者构建机绝对路径，本阶段未适配，也不属于 DaemonERP 的开发/发布流程。
+# 当前支持的构建与启动方式见 scripts/dev/ 与 docs/engineering-baseline.md。
+
 # script to create directory structure for deb packaging
 
 bs="daemon-erp.sqlite.linux.v1.0.0"
@@ -37,7 +41,12 @@ cp -R ../sf/custom $bsshare/
 cp -R ../sf/patches $bsshare/
 cp -R ../sf/jasper $bsshare/
 cp -R ../sf/images $bsshare/
-cp -R /home/vcs/jre26 $bsshare/
+jredir="${DAEMON_ERP_JRE:-../jre26}"
+if [[ -d "$jredir" ]]; then
+  cp -R "$jredir" $bsshare/
+else
+  echo "Warning: $jredir not found; skipping JRE bundle." >&2
+fi
 
 rm -f $bs/usr/bin/daemon-erp
 echo "cd /usr/share/daemon-erp; jre26/bin/java -D\"java.util.logging.config.file=bslogging.properties\" -cp \".:custom/*:dist/*:edi/maps/*\" bsmf.MainFrame" >>$bs/usr/bin/daemon-erp

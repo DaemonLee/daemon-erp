@@ -279,7 +279,7 @@ public class ECNMaint extends javax.swing.JPanel implements IBlueSeerV  {
             file = fc.getSelectedFile();
             String SourceDir = file.getAbsolutePath();
             File srcDir = new File(SourceDir);
-            File destDir = new File("/home/vaughnte/temp");
+            File destDir = new File(System.getProperty("java.io.tmpdir"));
           //   FileUtils.copyDirectoryToDirectory(srcDir, destDir);
             }
             catch (Exception ex) {

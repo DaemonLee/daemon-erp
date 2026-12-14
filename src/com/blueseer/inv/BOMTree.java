@@ -334,7 +334,7 @@ DefaultTreeModel levelmodel = null;
     public DefaultMutableTreeNode get_nodes_file(String mypart) throws FileNotFoundException, IOException {
         DefaultMutableTreeNode mynode = new DefaultMutableTreeNode(mypart);
         String[] newpart = mypart.split("___");
-         BufferedReader myfile = new BufferedReader(new FileReader(new File("/home/vaughnte/psmstr.csv")));
+         BufferedReader myfile = new BufferedReader(new FileReader(new File("psmstr.csv")));
         String line = "";
           while ((line = myfile.readLine()) != null) {
               String[] value = line.split(",");  

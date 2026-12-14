@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# 历史发行脚本（源自上游 BlueSeer 打包流程）。
+# 其中 /home/vcs 为原作者构建机绝对路径，本阶段未适配，也不属于 DaemonERP 的开发/发布流程。
+# 当前支持的构建与启动方式见 scripts/dev/ 与 docs/engineering-baseline.md。
+
 
 if (( $# == 0 )); then
     echo "Warning: No parameters provided." >&2
@@ -39,8 +43,13 @@ zip -u $bszip controlM.sh
 zip -u $bszip bsapi.service
 zip -u $bszip bsapi.service.sh
 
-zip -j $jaronly /home/vcs/bs/daemon-erp/dist/daemon-erp.jar /home/vcs/bs/daemon-erp/dist/bsmf.jar
+distdir="${DAEMON_ERP_DIST:-$bsdir/../test/dist}"
+jredir="${DAEMON_ERP_JRE:-$bsdir/../jre26}"
+zip -j $jaronly "$distdir/daemon-erp.jar" "$distdir/bsmf.jar"
 
-cd /home/vcs
-zip -ru $bsdir/$bszip jre26/*
+if [[ -d "$jredir" ]]; then
+  ( cd "$(dirname "$jredir")" && zip -ru "$bsdir/$bszip" "$(basename "$jredir")"/* )
+else
+  echo "Warning: $jredir not found; skipping JRE bundle." >&2
+fi
 

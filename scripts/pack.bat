@@ -1,3 +1,5 @@
+rem 历史 JRE 打包脚本，使用原作者构建机的 C:\java\jdk-26 路径。
+rem 本阶段未适配该脚本，仅保留参考；DaemonERP 当前使用 JDK 21 + scripts/dev。
 rem testing jpackage and jlink
 rem --output /myjre will create myjre folder in root folder (c:\)
 C:\java\jdk-26\bin\jlink --add-modules java.base,java.compiler,java.datatransfer,java.desktop,java.instrument,java.logging,java.management,java.management.rmi,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.se,java.security.jgss,java.security.sasl,java.smartcardio,java.sql,java.sql.rowset,java.transaction.xa,java.xml,java.xml.crypto,jdk.accessibility,jdk.attach,jdk.charsets,jdk.compiler,jdk.crypto.cryptoki,jdk.crypto.ec,jdk.dynalink,jdk.httpserver,jdk.internal.ed,jdk.internal.jvmstat,jdk.internal.le,jdk.internal.vm.ci,jdk.internal.vm.compiler,jdk.internal.vm.compiler.management,jdk.jcmd,jdk.jdwp.agent,jdk.jfr,jdk.jsobject,jdk.localedata,jdk.management,jdk.management.agent,jdk.management.jfr,jdk.naming.dns,jdk.naming.rmi,jdk.net,jdk.sctp,jdk.security.auth,jdk.security.jgss,jdk.unsupported,jdk.xml.dom,jdk.zipfs --strip-debug --no-man-pages --no-header-files --compress=2 --output /myjre

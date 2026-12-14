@@ -13,7 +13,7 @@
 		<defaultValueExpression><![CDATA[]]></defaultValueExpression>
 	</parameter>
 	<parameter name="SUBREPORT_DIR" class="java.lang.String" isForPrompting="false">
-		<defaultValueExpression><![CDATA["/home/vaughnte/avm/codedir/java/blueseer/jasper/"]]></defaultValueExpression>
+		<defaultValueExpression><![CDATA["./"]]></defaultValueExpression>
 	</parameter>
 	<queryString>
 		<![CDATA[select ap_site, ap_curr, apd_vend, apd_ref, apd_voamt, vd_ap_acct, vd_ap_cc, vd_bank, vd_terms, vd_addr, vd_name, vd_line1, vd_city || " " || vd_state || " " || vd_zip as 'vd_citystatezip' from apd_mstr 
