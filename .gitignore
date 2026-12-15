@@ -72,3 +72,7 @@ scripts/Output/
 .env
 bs.cfg.local
 *.local
+
+# Spring Boot backend
+daemon-erp-server/target/
+daemon-erp-server/logs/

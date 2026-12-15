@@ -26,7 +26,8 @@ class SecurityBaselineTest {
     void gitignoreCoversRuntimeArtifactsAndKeepsTestSources() throws Exception {
         List<String> lines = Files.readAllLines(TestSupport.projectRoot().resolve(".gitignore"),
                 StandardCharsets.UTF_8);
-        assertTrue(lines.contains("dev/"), "开发实例目录 dev/ 必须被忽略");
+        assertTrue(lines.contains("/dev/"), "根目录开发实例目录 /dev/ 必须被忽略");
+        assertFalse(lines.contains("dev/"), "不得使用会误伤 scripts/dev 与 src/**/dev 的 dev/ 规则");
         assertTrue(lines.contains("target"), "构建输出 target 必须被忽略");
         assertTrue(lines.stream().anyMatch(line -> line.startsWith("test/data/")),
                 "旧 test 运行数据应按子目录忽略");

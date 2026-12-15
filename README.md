@@ -75,6 +75,7 @@ DaemonERP 面向离散制造与流程制造企业，围绕财务、供应链、�
 ├── scripts/                   # 安装、打包、补丁、服务、配置脚本
 ├── scripts/dev/               # 本阶段新增：构建/初始化/启动/重置/验证脚本
 ├── tests/                     # JUnit 5 自动化测试（可提交）
+├── daemon-erp-server/         # 独立 Spring Boot 后端工程（阶段 2.1）
 ├── dev/                       # 本地开发实例与备份（.gitignore 忽略）
 ├── test/                      # 原生测试实例脚本与运行目录
 ├── nbproject/                 # NetBeans 工程配置
@@ -83,7 +84,8 @@ DaemonERP 面向离散制造与流程制造企业，围绕财务、供应链、�
 ├── LICENSE                    # MIT 许可证
 ├── TRADEMARK_POLICY.md        # 上游商标政策原文
 ├── docs/brand-compatibility.md    # 品牌与技术标识兼容性登记
-└── docs/engineering-baseline.md   # 工程基线、构建、实例、测试与验证边界
+├── docs/engineering-baseline.md   # 工程基线、构建、实例、测试与验证边界
+└── docs/spring-boot-backend.md    # Spring Boot 后端工程说明
 ```
 
 ## 五、开发环境与运行要求
@@ -196,9 +198,28 @@ mvn test
 - 首次登录弹出国家/币种选择：选择目标国家后提交；模板数据库默认未预置币种。
 - 登录失败时程序不会输出明文密码；如需排查，请查看启动日志与 `data/sys.log`。
 
-## 八、后续发展方向（规划，尚未实现）
+## 八、Spring Boot 后端工程（阶段 2.1）
 
-- Spring Boot 后端服务化
+新增独立 Maven 工程 `daemon-erp-server/`：
+
+- Java 21、Spring Boot 4.2.0、Maven；
+- 默认监听 `127.0.0.1:8080`，原生 Jetty 默认端口为 `8088`，两者不冲突；
+- 提供 `GET /api/system/health` 与 `GET /api/system/info`；
+- 不连接数据库、Redis 或其他外部服务，不包含认证权限与业务接口；
+- 不修改根目录 `pom.xml`、原生 `src/`、Swing、Jetty 或数据库。
+
+```bash
+cd daemon-erp-server
+mvn clean test
+mvn clean package
+java -jar target/daemon-erp-server-1.0.0-SNAPSHOT.jar
+```
+
+端口可通过 `DAEMON_ERP_SERVER_PORT`、`DAEMON_ERP_SERVER_ADDRESS` 或 `--server.port=...` 覆盖。详细说明见 [docs/spring-boot-backend.md](docs/spring-boot-backend.md)。
+
+## 九、后续发展方向（规划，尚未实现）
+
+- Spring Boot 接入原生 ERP 业务（基础工程已建立，业务迁移未开始）
 - Vue 3 前后端分离
 - 多组织及多工厂管理
 - ERP 核心业务深化
@@ -212,7 +233,7 @@ mvn test
 
 以上内容为后续演进方向，不代表当前版本已具备相应能力。
 
-## 九、开源许可与上游来源
+## 十、开源许可与上游来源
 
 - 本项目保留上游 MIT License 全文：[LICENSE](LICENSE)。
 - 上游项目：BlueSeer ERP
