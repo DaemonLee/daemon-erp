@@ -85,7 +85,8 @@ DaemonERP 面向离散制造与流程制造企业，围绕财务、供应链、�
 ├── TRADEMARK_POLICY.md        # 上游商标政策原文
 ├── docs/brand-compatibility.md    # 品牌与技术标识兼容性登记
 ├── docs/engineering-baseline.md   # 工程基线、构建、实例、测试与验证边界
-└── docs/spring-boot-backend.md    # Spring Boot 后端工程说明
+├── docs/spring-boot-backend.md    # Spring Boot 后端工程说明
+└── docs/api-conventions.md        # API 统一响应、错误码、校验与异常约定
 ```
 
 ## 五、开发环境与运行要求
@@ -190,6 +191,12 @@ MySQL 使用 `DAEMON_ERP_MYSQL_URL`、`DAEMON_ERP_MYSQL_USERNAME`、`DAEMON_ERP_
 启用后，后端会校验文件/连接与必要表；SQLite 开发实例会被加锁，运行期间 `reset.sh` 会被拒绝。配置错误或连接失败会终止启动，不会回退到其他数据库。完整配置、连接池、生命周期和限制见 [docs/datasource-management.md](docs/datasource-management.md)。
 
 服务端测试包含 SQLite 实测与 MySQL 配置/连接失败验证；当前环境没有可用 MySQL 实例，未执行真实 MySQL 查询。
+
+### 6.7 API 统一响应与异常规范（阶段 2.4）
+
+新增业务 REST 接口统一返回 `ApiResponse`（`code` / `message` / `data`），错误码与 HTTP 状态码分离，参数校验失败返回 `INVALID_ARGUMENT` 400 及 `data.violations`。全局异常由 `@RestControllerAdvice` 统一处理，原生 `LegacyQueryResult` 通过 `LegacyApiResponseMapper` 转换。
+
+`GET /api/system/health` 与 `GET /api/system/info` 保持原有响应结构，不使用统一包装。完整错误码表、校验结构、异常映射、原生状态转换与敏感信息要求见 [docs/api-conventions.md](docs/api-conventions.md)。
 
 ## 七、开发数据库初始化
 
