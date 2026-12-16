@@ -14,3 +14,21 @@ logging:
 daemon-erp:
   name: DaemonERP
   version: @project.version@
+
+daemon:
+  erp:
+    datasource:
+      enabled: ${DAEMON_ERP_DATASOURCE_ENABLED:false}
+      type: ${DAEMON_ERP_DATASOURCE_TYPE:sqlite}
+      connect-timeout: ${DAEMON_ERP_DATASOURCE_CONNECT_TIMEOUT:5s}
+      pool:
+        max-size: ${DAEMON_ERP_DATASOURCE_POOL_MAX_SIZE:5}
+        min-idle: ${DAEMON_ERP_DATASOURCE_POOL_MIN_IDLE:1}
+        max-wait: ${DAEMON_ERP_DATASOURCE_POOL_MAX_WAIT:5s}
+      sqlite:
+        path: "${DAEMON_ERP_SQLITE_PATH:}"
+        busy-timeout: ${DAEMON_ERP_SQLITE_BUSY_TIMEOUT:5s}
+      mysql:
+        url: "${DAEMON_ERP_MYSQL_URL:}"
+        username: "${DAEMON_ERP_MYSQL_USERNAME:}"
+        password: "${DAEMON_ERP_MYSQL_PASSWORD:}"

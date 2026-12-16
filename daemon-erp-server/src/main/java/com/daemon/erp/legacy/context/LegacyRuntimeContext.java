@@ -26,6 +26,7 @@ public final class LegacyRuntimeContext implements AutoCloseable {
 
     private boolean initialized;
     private LegacyInstanceConfig config;
+    private BasicDataSource managedDataSource;
 
     /**
      * 初始化单一原生上下文。已有活动上下文时拒绝。
@@ -34,17 +35,43 @@ public final class LegacyRuntimeContext implements AutoCloseable {
         Objects.requireNonNull(instanceConfig, "instanceConfig");
         NATIVE_GUARD.lock();
         try {
-            if (activeContext != null) {
-                throw new IllegalStateException(activeContext == this
-                        ? "原生运行上下文已初始化"
-                        : "仅支持单一原生运行上下文，已有其他上下文处于活动状态");
-            }
+            ensureCanActivate();
             instanceConfig.validate();
             this.config = instanceConfig;
+            this.managedDataSource = null;
             this.initialized = true;
             activeContext = this;
         } finally {
             NATIVE_GUARD.unlock();
+        }
+    }
+
+    /**
+     * 使用由数据源管理层创建并持有的连接池初始化上下文。
+     * 本类只在该上下文中临时把连接池交给原生 MainFrame，不负责关闭连接池。
+     */
+    public void initialize(BasicDataSource dataSource) {
+        Objects.requireNonNull(dataSource, "dataSource");
+        NATIVE_GUARD.lock();
+        try {
+            ensureCanActivate();
+            if (dataSource.isClosed()) {
+                throw new IllegalStateException("数据源已关闭，无法初始化原生运行上下文");
+            }
+            this.managedDataSource = dataSource;
+            this.config = null;
+            this.initialized = true;
+            activeContext = this;
+        } finally {
+            NATIVE_GUARD.unlock();
+        }
+    }
+
+    private void ensureCanActivate() {
+        if (activeContext != null) {
+            throw new IllegalStateException(activeContext == this
+                    ? "原生运行上下文已初始化"
+                    : "仅支持单一原生运行上下文，已有其他上下文处于活动状态");
         }
     }
 
@@ -70,7 +97,7 @@ public final class LegacyRuntimeContext implements AutoCloseable {
             }
             Snapshot previous = Snapshot.capture();
             try {
-                install(config);
+                install();
                 return action.invoke();
             } finally {
                 previous.restore();
@@ -88,16 +115,28 @@ public final class LegacyRuntimeContext implements AutoCloseable {
                 activeContext = null;
                 initialized = false;
                 config = null;
+                managedDataSource = null;
             }
         } finally {
             NATIVE_GUARD.unlock();
         }
     }
 
-    private static void install(LegacyInstanceConfig instanceConfig) {
+    private void install() {
+        if (managedDataSource != null) {
+            MainFrame.ds = managedDataSource;
+            MainFrame.url = "";
+            MainFrame.db = "";
+            MainFrame.user = "";
+            MainFrame.pass = "";
+            MainFrame.remoteDB = false;
+            MainFrame.isSSHConnected = false;
+            MainFrame.tags = MESSAGE_TAGS;
+            return;
+        }
         Path database;
         try {
-            database = instanceConfig.resolvedDatabaseFile();
+            database = config.resolvedDatabaseFile();
         } catch (IOException e) {
             throw new LegacyInvocationException("原生数据库文件不可用", e);
         }

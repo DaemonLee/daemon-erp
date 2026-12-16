@@ -174,6 +174,23 @@ mvn -f daemon-erp-server/pom.xml clean package   # 服务端构建
 
 兼容层位于 `com.daemon.erp.legacy`（port/adapter/context/model）。默认启动不初始化原生上下文；详细依赖、并发限制和验证结果见 [docs/legacy-compatibility-layer.md](docs/legacy-compatibility-layer.md)。
 
+### 6.6 ERP 数据源（阶段 2.3）
+
+默认不启用数据库访问。启用 SQLite 示例：
+
+```bash
+DAEMON_ERP_DATASOURCE_ENABLED=true \
+DAEMON_ERP_DATASOURCE_TYPE=sqlite \
+DAEMON_ERP_SQLITE_PATH=/path/to/dev/instance/data/en/bsdb.db \
+java -jar daemon-erp-server/target/daemon-erp-server-1.0.0-SNAPSHOT.jar
+```
+
+MySQL 使用 `DAEMON_ERP_MYSQL_URL`、`DAEMON_ERP_MYSQL_USERNAME`、`DAEMON_ERP_MYSQL_PASSWORD`，并设置 `DAEMON_ERP_DATASOURCE_TYPE=mysql`。
+
+启用后，后端会校验文件/连接与必要表；SQLite 开发实例会被加锁，运行期间 `reset.sh` 会被拒绝。配置错误或连接失败会终止启动，不会回退到其他数据库。完整配置、连接池、生命周期和限制见 [docs/datasource-management.md](docs/datasource-management.md)。
+
+服务端测试包含 SQLite 实测与 MySQL 配置/连接失败验证；当前环境没有可用 MySQL 实例，未执行真实 MySQL 查询。
+
 ## 七、开发数据库初始化
 
 ### 7.1 安全开发实例（推荐）
