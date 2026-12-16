@@ -532,6 +532,7 @@
             <systemPropertyVariables>
               <java.awt.headless>true</java.awt.headless>
               <daemon.erp.root>${project.basedir}</daemon.erp.root>
+              <daemon.erp.lock.dir>${project.build.directory}/test-locks</daemon.erp.lock.dir>
             </systemPropertyVariables>
           </configuration>
         </plugin>

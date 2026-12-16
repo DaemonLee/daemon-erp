@@ -136,19 +136,43 @@ scripts/dev/start.sh --diagnose      # 只输出启动诊断
 scripts/dev/verify.sh                # 校验实例
 scripts/dev/reset.sh                 # 确认后备份并重置
 scripts/dev/reset.sh --yes           # 非交互确认
+scripts/dev/reset.sh --yes --lang en # 重置并显式切换语言
 ```
+
+`reset` 未指定 `--lang` 时保留原实例语言；显式指定时才切换。重置必须取得实例运行锁并通过 SQLite 安全状态检查，运行中的实例会被拒绝（退出码 4）。
 
 Windows 使用同目录的 `build.bat`、`init.bat`、`start.bat`、`reset.bat`、`verify.bat`。
 
 ### 6.3 Ant 兼容构建
 
-1. 修改根目录 `build.xml` 中的 `JDK` 属性为本机 JDK 路径。
-2. 执行 `ant main`，产物为 `test/dist/daemon-erp.jar`。
-3. 旧 `test/refresh_*.sh|bat` 仅作为历史测试实例脚本保留；推荐使用 `scripts/dev/` 的安全实例流程。
+1. 指定本机 JDK：`ant -DJDK="$(/usr/libexec/java_home -v 21)" main`。
+2. 产物为 `test/dist/daemon-erp.jar`，Manifest 的 `Main-Class` 为 `com.daemon.erp.dev.DaemonErpLauncher`。
+3. Ant 产物不包含第三方依赖，需在实例目录中使用外部 classpath 启动：
+
+   ```bash
+   cd dev/instance
+   java -cp "<project>/test/dist/daemon-erp.jar:<project>/test/dist/*" \
+        com.daemon.erp.dev.DaemonErpLauncher
+   ```
+
+   `java -jar test/dist/daemon-erp.jar` 缺少外部依赖，不是受支持的启动方式。
+4. 旧 `test/refresh_*.sh|bat` 仅作为历史测试实例脚本保留；推荐使用 `scripts/dev/` 的安全实例流程。
 
 ### 6.4 NetBeans
 
 使用 NetBeans 打开项目根目录即可；运行工作目录应设置为开发实例目录（默认 `dev/instance`），而不是工程根目录。
+
+### 6.5 原生兼容层（阶段 2.2）
+
+daemon-erp-server 通过最小同进程适配层调用原生 `admData.getSiteMstr`，不复制原生源码、不引入完整 `lib/`、不新增业务 REST 接口。
+
+```bash
+scripts/dev/install-legacy-artifacts.sh          # 构建并安装原生 jar 与 bsmf.jar
+mvn -f daemon-erp-server/pom.xml clean test      # 服务端测试
+mvn -f daemon-erp-server/pom.xml clean package   # 服务端构建
+```
+
+兼容层位于 `com.daemon.erp.legacy`（port/adapter/context/model）。默认启动不初始化原生上下文；详细依赖、并发限制和验证结果见 [docs/legacy-compatibility-layer.md](docs/legacy-compatibility-layer.md)。
 
 ## 七、开发数据库初始化
 
@@ -177,6 +201,15 @@ scripts/dev/reset.sh --yes    # 非交互
 ```
 
 重置前会复制到 `dev/backups/<instance>-<timestamp>`；只允许操作带 `.daemon-erp-instance` 标记的实例，避免误删其他目录。
+
+重置流程：
+
+1. 获取实例运行锁（启动程序、初始化、备份、重置共用；锁文件位于 `dev/locks`，按实例标记中的稳定 id 命名）。
+2. 检查 SQLite 是否存在活动事务或无法取得独占访问，数据库不安全时拒绝重置。
+3. 使用 `VACUUM INTO` 生成一致性数据库快照，并校验备份数据库完整性、配置与运行资源。
+4. 在实例同级的临时目录初始化新实例并完整校验。
+5. 通过目录移动原子替换；失败时恢复原实例，原实例在新实例就绪前不会被删除。
+6. 未指定 `--lang` 时保留原语言；显式指定时才切换。
 
 ### 7.3 MySQL
 

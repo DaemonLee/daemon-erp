@@ -30,6 +30,7 @@ public final class DaemonErpLauncher {
     private static final String APP_NAME = "DaemonERP";
     private static final String DEFAULT_VERSION = "1.0.0-SNAPSHOT";
     private static final int EXIT_CONFIG_MISSING = 2;
+    private static final int EXIT_INSTANCE_BUSY = 4;
 
     private DaemonErpLauncher() {
     }
@@ -64,7 +65,18 @@ public final class DaemonErpLauncher {
 
         configureMacOsApplicationName();
         String[] forwarded = filterOut(args, "--diagnose");
-        bsmf.MainFrame.main(forwarded);
+        try (DevInstanceManager.InstanceLock lock = DevInstanceManager.tryAcquireLock(workingDir)) {
+            if (!lock.held()) {
+                System.err.println("[DaemonERP] 实例正在运行或被其他操作锁定: " + workingDir);
+                System.err.println("  如确需重置，请先关闭正在运行的 DaemonERP。");
+                System.exit(EXIT_INSTANCE_BUSY);
+                return;
+            }
+            bsmf.MainFrame.main(forwarded);
+        } catch (IOException e) {
+            System.err.println("[DaemonERP] 无法获取实例运行锁: " + e.getMessage());
+            System.exit(EXIT_INSTANCE_BUSY);
+        }
     }
 
     /**

@@ -38,6 +38,39 @@ final class TestSupport {
         return target;
     }
 
+    /**
+     * 构造最小模板目录，避免每个测试复制完整的 sf 资源。
+     * 包含指定语言的模板数据库和 initialize 需要的运行目录。
+     */
+    static Path minimalTemplate(Path tempDir, String... languages) throws IOException {
+        Path template = tempDir.resolve("template");
+        Files.createDirectories(template.resolve("data"));
+        for (String language : languages) {
+            Path source = projectRoot().resolve("sf").resolve("data").resolve(language).resolve("bsdb.db");
+            if (!Files.isRegularFile(source)) {
+                throw new IOException("模板数据库不存在: " + source);
+            }
+            Path target = template.resolve("data").resolve(language).resolve("bsdb.db");
+            Files.createDirectories(target.getParent());
+            Files.copy(source, target);
+        }
+        for (String dir : new String[]{"images", "jasper", "zebra", "edi", "conf",
+                "attachments", "logs", "temp", "custom", "patches"}) {
+            Files.createDirectories(template.resolve(dir));
+        }
+        Path logging = projectRoot().resolve("sf").resolve("bslogging.properties");
+        if (Files.isRegularFile(logging)) {
+            Files.copy(logging, template.resolve("bslogging.properties"));
+        }
+        Path scripts = tempDir.resolve("scripts");
+        Files.createDirectories(scripts);
+        Path patch = projectRoot().resolve("scripts").resolve(".patch");
+        if (Files.isRegularFile(patch)) {
+            Files.copy(patch, scripts.resolve(".patch"));
+        }
+        return template;
+    }
+
     static Connection sqlite(Path dbFile) throws SQLException {
         return DriverManager.getConnection("jdbc:sqlite:"
                 + dbFile.toAbsolutePath().toString().replace('\\', '/'));

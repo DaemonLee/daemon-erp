@@ -3,23 +3,40 @@
  *
  * 职责：
  *  - init   : 从 sf 模板创建开发实例；已有实例或已有数据库时拒绝覆盖。
- *  - reset  : 先备份再重建；必须显式确认，且只允许操作带标记文件的 DaemonERP 实例。
- *  - verify : 对实例执行 SQLite 完整性检查与基础数据校验。
+ *  - reset  : 先取得实例锁、检查数据库安全状态并做一致性备份，再在临时目录中初始化，
+ *             校验通过后用目录移动替换旧实例；失败时保留或恢复原实例。
+ *  - verify : 对实例执行数据库类型、连接、完整性与基础数据校验。
  *  - info   : 输出实例、配置和数据库位置。
  *
- * 本类不参与 Swing 桌面程序运行，只由 scripts/dev 下的脚本或测试调用。
+ * 互斥保护：
+ *  - 实例锁文件位于稳定的锁目录（默认 <root>/dev/locks），以实例标记文件中的 id 命名；
+ *    实例目录被重置或移动时锁身份不变。
+ *  - 正常启动程序由 DaemonErpLauncher 获取运行锁，退出时释放；异常退出由操作系统释放。
+ *  - 实例锁只能约束遵循该协议的程序；外部 SQLite 客户端通过 SQLite 锁/事务状态检查补充识别，
+ *    但无法证明未遵循协议的外部进程从未访问数据库。
+ *
+ * 本类不参与 Swing 桌面程序运行，只由 scripts/dev 下的脚本、DaemonErpLauncher 或测试调用。
  */
 package com.daemon.erp.dev;
 
+import org.sqlite.SQLiteConfig;
+
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -34,8 +51,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
+import java.util.UUID;
 
 public final class DevInstanceManager {
 
@@ -43,10 +62,19 @@ public final class DevInstanceManager {
     public static final String DEFAULT_LANGUAGE = "en";
     public static final Set<String> SUPPORTED_LANGUAGES =
             Set.of("en", "zh", "de", "fr", "es", "it", "ro", "tr", "ar");
+    public static final Set<String> SUPPORTED_DB_TYPES = Set.of("sqlite", "mysql");
+
+    private static final String LOCK_DIR_PROPERTY = "daemon.erp.lock.dir";
+    private static final String BACKUP_TEMP_PREFIX = ".daemon-erp-backup-";
+    private static final String INIT_TEMP_PREFIX = ".daemon-erp-init-";
+    private static final String ROLLBACK_PREFIX = ".daemon-erp-old-";
 
     private static final List<String> RUNTIME_DIRS = List.of(
             "data", "images", "jasper", "zebra", "edi", "conf",
             "attachments", "logs", "temp", "custom", "patches");
+
+    private static final List<String> REQUIRED_BACKUP_DIRS = List.of(
+            "data", "images", "jasper", "edi", "conf");
 
     private static final List<String> REQUIRED_TABLES = List.of(
             "user_mstr", "menu_mstr", "menu_tree", "perm_mstr",
@@ -109,65 +137,61 @@ public final class DevInstanceManager {
     }
 
     /**
+     * 尝试获取实例互斥锁。非阻塞；返回的锁对象 held() 为 false 表示实例正被占用。
+     * 锁文件路径由实例标记中的稳定 id 决定，不放在实例目录内，重置替换实例后仍然有效。
+     */
+    public static InstanceLock tryAcquireLock(Path instanceDir) throws IOException {
+        Path instance = instanceDir.toAbsolutePath().normalize();
+        Path lockDir = lockRoot(instance);
+        Files.createDirectories(lockDir);
+        Path lockFile = lockDir.resolve(instanceToken(instance) + ".lock");
+        FileChannel channel = FileChannel.open(lockFile,
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        FileLock lock;
+        try {
+            lock = channel.tryLock();
+        } catch (OverlappingFileLockException e) {
+            lock = null;
+        }
+        if (lock == null) {
+            channel.close();
+            return new InstanceLock(null, null, lockFile);
+        }
+        try {
+            channel.truncate(0);
+            channel.write(StandardCharsets.UTF_8.encode(
+                    "pid=" + ProcessHandle.current().pid() + "\n"
+                            + "instance=" + instance + "\n"
+                            + "time=" + LocalDateTime.now() + "\n"));
+            channel.force(true);
+        } catch (IOException e) {
+            lock.release();
+            channel.close();
+            throw e;
+        }
+        return new InstanceLock(channel, lock, lockFile);
+    }
+
+    /**
      * 首次初始化开发实例。实例目录已存在且非空时抛出 InstanceExistsException，绝不静默覆盖。
      */
     public static void initialize(Path templateDir, Path instanceDir, String language) throws IOException {
-        Path template = templateDir.toAbsolutePath().normalize();
+        Path template = requireTemplate(templateDir);
         Path instance = instanceDir.toAbsolutePath().normalize();
+        ensureNotOverlapping(template, instance, "模板目录", "实例目录");
         String lang = normalizeLanguage(language);
 
-        Path languageData = template.resolve("data").resolve(lang);
-        Path templateDb = languageData.resolve("bsdb.db");
-        if (!Files.isDirectory(template.resolve("data"))) {
-            throw new IOException("模板目录缺少 data: " + template.resolve("data"));
-        }
-        if (!Files.isRegularFile(templateDb)) {
-            throw new IOException("模板缺少语言数据库: " + templateDb + "，支持的语言: " + SUPPORTED_LANGUAGES);
-        }
-
-        if (Files.exists(instance)) {
-            if (!Files.isDirectory(instance)) {
-                throw new InstanceExistsException("实例路径已存在且不是目录: " + instance);
+        try (InstanceLock lock = tryAcquireLock(instance)) {
+            if (!lock.held()) {
+                throw new InstanceBusyException("实例正在运行或正在被其他操作占用，拒绝初始化: " + instance);
             }
-            if (isDaemonInstance(instance) || containsDatabase(instance)) {
-                throw new InstanceExistsException("实例已存在，拒绝覆盖: " + instance
-                        + "。如需重建，请使用 reset（会先备份）。");
-            }
-            if (!isEmptyDirectory(instance)) {
-                throw new InstanceExistsException("实例目录非空，拒绝覆盖: " + instance
-                        + "。如需重建，请使用 reset（会先备份）。");
-            }
-        } else {
-            Files.createDirectories(instance);
-        }
-
-        copyDirectory(template.resolve("data"), instance.resolve("data"));
-        for (String dir : RUNTIME_DIRS) {
-            if ("data".equals(dir)) {
-                continue;
-            }
-            Path source = template.resolve(dir);
-            Path target = instance.resolve(dir);
-            Files.createDirectories(target);
-            if (Files.isDirectory(source)) {
-                copyDirectory(source, target);
-            }
-        }
-
-        copyOptionalFile(template.resolve("bslogging.properties"), instance.resolve("bslogging.properties"));
-        copyOptionalFile(template.getParent().resolve("scripts").resolve(".patch"), instance.resolve(".patch"));
-
-        writeConfig(instance, lang);
-        writeMarker(instance, template, lang);
-
-        ValidationResult result = validate(instance);
-        if (!result.valid()) {
-            throw new IOException("实例初始化后校验失败: " + result.problems() + " 缺失表: " + result.missingTables());
+            initializeInternal(template, instance, lang, UUID.randomUUID().toString());
         }
     }
 
     /**
      * 备份并重建实例。confirmed 必须为 true，否则抛出 ConfirmationRequiredException。
+     * language 为空时保留原实例语言；显式指定时切换语言。
      *
      * @return 备份目录
      */
@@ -176,47 +200,65 @@ public final class DevInstanceManager {
         if (!confirmed) {
             throw new ConfirmationRequiredException("重置操作需要显式确认（脚本参数 --yes 或交互输入 yes）");
         }
-        Path instance = instanceDir.toAbsolutePath().normalize();
-        if (!Files.isDirectory(instance)) {
-            throw new IOException("实例不存在，无法重置: " + instance + "。首次创建请使用 init。");
+        Path instance = requireWritableInstance(instanceDir);
+        Path template = requireTemplate(templateDir);
+        Path backups = backupDir.toAbsolutePath().normalize();
+        ensureResetPaths(template, instance, backups);
+
+        String lang = (language == null || language.isBlank())
+                ? normalizeLanguage(readLanguage(instance))
+                : normalizeLanguage(language);
+        String instanceId = readMarkerId(instance);
+        if (instanceId == null || instanceId.isBlank()) {
+            instanceId = sha256Hex(instance.toString());
         }
-        if (!isDaemonInstance(instance)) {
-            throw new UnsafeInstanceException("拒绝重置: " + instance + " 缺少 " + MARKER_FILE
-                    + " 标记，不是 DaemonERP 开发实例。");
+
+        try (InstanceLock lock = tryAcquireLock(instance)) {
+            if (!lock.held()) {
+                throw new InstanceBusyException("实例正在运行或正在被其他操作占用，拒绝重置: " + instance);
+            }
+
+            requireDatabaseIdle(instance);
+
+            Path backup = backupLocked(instance, backups);
+            Path prepared = instance.getParent().resolve(INIT_TEMP_PREFIX + UUID.randomUUID());
+            try {
+                initializeInternal(template, prepared, lang, instanceId);
+                ValidationResult preparedResult = validate(prepared);
+                if (!preparedResult.valid()) {
+                    throw new IOException("新实例校验失败: " + preparedResult.problems()
+                            + " 缺失表: " + preparedResult.missingTables());
+                }
+                installPreparedInstance(prepared, instance);
+            } catch (IOException e) {
+                deleteRecursivelyQuietly(prepared);
+                throw new IOException("重置失败，原实例已保留。诊断备份: " + backup, e);
+            }
+            return backup;
         }
-        String lang = (language == null || language.isBlank()) ? readLanguage(instance) : normalizeLanguage(language);
-        Path backup = backup(instance, backupDir);
-        deleteRecursively(instance);
-        try {
-            initialize(templateDir, instance, lang);
-        } catch (IOException e) {
-            throw new IOException("重置失败，原实例已备份到 " + backup, e);
-        }
-        return backup;
     }
 
     /**
-     * 备份实例目录，返回备份路径。
+     * 备份实例目录，返回备份路径。备份期间持有实例锁，数据库使用 SQLite 一致快照。
      */
     public static Path backup(Path instanceDir, Path backupDir) throws IOException {
         Path instance = instanceDir.toAbsolutePath().normalize();
         if (!Files.isDirectory(instance)) {
             throw new IOException("实例不存在，无法备份: " + instance);
         }
+        if (!isDaemonInstance(instance)) {
+            throw new UnsafeInstanceException("拒绝备份: " + instance + " 缺少 " + MARKER_FILE
+                    + " 标记，不是 DaemonERP 开发实例。");
+        }
         Path backups = backupDir.toAbsolutePath().normalize();
-        Files.createDirectories(backups);
-        String base = instance.getFileName() + "-"
-                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT));
-        Path target = backups.resolve(base);
-        int suffix = 1;
-        while (Files.exists(target)) {
-            target = backups.resolve(base + "-" + suffix++);
+        ensureNotOverlapping(instance, backups, "实例目录", "备份目录");
+
+        try (InstanceLock lock = tryAcquireLock(instance)) {
+            if (!lock.held()) {
+                throw new InstanceBusyException("实例正在运行或正在被其他操作占用，拒绝备份: " + instance);
+            }
+            return backupLocked(instance, backups);
         }
-        copyDirectory(instance, target);
-        if (!Files.isRegularFile(target.resolve(MARKER_FILE))) {
-            throw new IOException("备份校验失败，目标目录缺少标记文件: " + target);
-        }
-        return target;
     }
 
     /**
@@ -231,13 +273,13 @@ public final class DevInstanceManager {
 
         if (!Files.isRegularFile(configFile)) {
             problems.add("缺少 bs.cfg");
-            return new ValidationResult(instance, null, "", "", false, false, false,
-                    0, 0, 0, 0, 0, 0, 0, 0, "", missingTables, problems, notes);
+            return invalidResult(instance, null, "", "", false, missingTables, problems, notes);
         }
 
         Map<String, String> cfg = readConfig(configFile);
-        String dbType = cfg.getOrDefault("DBTYPE", "");
-        String language = cfg.getOrDefault("LANGUAGE", "");
+        String dbTypeRaw = cfg.getOrDefault("DBTYPE", "").trim();
+        String dbType = dbTypeRaw.toLowerCase(Locale.ROOT);
+        String language = cfg.getOrDefault("LANGUAGE", "").trim();
         boolean configOk = true;
         for (String key : List.of("DBTYPE", "DB", "USER", "PASS", "DRIVER", "LANGUAGE", "COUNTRY", "IP", "PORT")) {
             if (cfg.getOrDefault(key, "").isBlank()) {
@@ -245,20 +287,38 @@ public final class DevInstanceManager {
                 problems.add("bs.cfg 缺少配置项: " + key);
             }
         }
-
-        if (!"sqlite".equalsIgnoreCase(dbType)) {
-            if (!dbType.isBlank()) {
-                notes.add("数据库类型为 " + dbType + "，本阶段仅校验配置，未执行连接验证");
-            }
-            return new ValidationResult(instance, null, dbType, language, configOk, false, false,
-                    0, 0, 0, 0, 0, 0, 0, 0, "", missingTables, problems, notes);
+        if (!language.isBlank() && !SUPPORTED_LANGUAGES.contains(language.toLowerCase(Locale.ROOT))) {
+            configOk = false;
+            problems.add("不支持的 LANGUAGE 配置: " + language + "，可选: " + SUPPORTED_LANGUAGES);
+        }
+        if (dbTypeRaw.isBlank()) {
+            configOk = false;
+            problems.add("bs.cfg 缺少有效的数据库类型 DBTYPE");
+            return invalidResult(instance, null, dbTypeRaw, language, configOk, missingTables, problems, notes);
+        }
+        if (!SUPPORTED_DB_TYPES.contains(dbType)) {
+            configOk = false;
+            problems.add("不支持的数据库类型: " + dbTypeRaw + "，支持: " + SUPPORTED_DB_TYPES);
+            return invalidResult(instance, null, dbTypeRaw, language, configOk, missingTables, problems, notes);
         }
 
-        String dbValue = cfg.getOrDefault("DB", "");
+        if ("mysql".equals(dbType)) {
+            validateMysqlConfig(cfg, problems);
+            if (configOk && problems.isEmpty()) {
+                notes.add("数据库类型 mysql：配置检查通过，连接未验证（本阶段不执行实际连接）");
+            }
+            return invalidResult(instance, null, dbType, language, configOk, missingTables, problems, notes);
+        }
+
+        String driver = cfg.getOrDefault("DRIVER", "");
+        if (!driver.isBlank() && !driver.toLowerCase(Locale.ROOT).contains("sqlite")) {
+            problems.add("SQLite 配置的 DRIVER 不是 SQLite 驱动: " + driver);
+        }
+
+        String dbValue = cfg.getOrDefault("DB", "").trim();
         if (dbValue.isBlank()) {
             problems.add("SQLite 数据库路径为空");
-            return new ValidationResult(instance, null, dbType, language, configOk, false, false,
-                    0, 0, 0, 0, 0, 0, 0, 0, "", missingTables, problems, notes);
+            return invalidResult(instance, null, dbType, language, configOk, missingTables, problems, notes);
         }
 
         Path dbFile;
@@ -266,18 +326,29 @@ public final class DevInstanceManager {
             dbFile = instance.resolve(dbValue).normalize();
         } catch (Exception e) {
             problems.add("无效的 SQLite 数据库路径: " + dbValue);
-            return new ValidationResult(instance, null, dbType, language, configOk, false, false,
-                    0, 0, 0, 0, 0, 0, 0, 0, "", missingTables, problems, notes);
+            return invalidResult(instance, null, dbType, language, configOk, missingTables, problems, notes);
         }
         if (!dbFile.startsWith(instance)) {
             problems.add("SQLite 数据库路径越出实例目录: " + dbValue);
-            return new ValidationResult(instance, dbFile, dbType, language, configOk, false, false,
-                    0, 0, 0, 0, 0, 0, 0, 0, "", missingTables, problems, notes);
+            return invalidResult(instance, dbFile, dbType, language, configOk, missingTables, problems, notes);
+        }
+        if (!dbValue.replace('\\', '/').equals("data/" + language + "/bsdb.db")) {
+            problems.add("SQLite 数据库路径与 LANGUAGE 不一致: DB=" + dbValue + ", LANGUAGE=" + language);
         }
         if (!Files.isRegularFile(dbFile)) {
             problems.add("SQLite 数据库文件不存在: " + dbFile);
-            return new ValidationResult(instance, dbFile, dbType, language, configOk, false, false,
-                    0, 0, 0, 0, 0, 0, 0, 0, "", missingTables, problems, notes);
+            return invalidResult(instance, dbFile, dbType, language, configOk, missingTables, problems, notes);
+        }
+        try {
+            Path realInstance = instance.toRealPath();
+            Path realDb = dbFile.toRealPath();
+            if (!realDb.startsWith(realInstance)) {
+                problems.add("SQLite 数据库路径经符号链接越出实例目录: " + dbValue);
+                return invalidResult(instance, dbFile, dbType, language, configOk, missingTables, problems, notes);
+            }
+        } catch (IOException e) {
+            problems.add("无法解析 SQLite 数据库真实路径: " + e.getMessage());
+            return invalidResult(instance, dbFile, dbType, language, configOk, missingTables, problems, notes);
         }
 
         boolean integrityOk = false;
@@ -294,7 +365,7 @@ public final class DevInstanceManager {
 
         try {
             Class.forName("org.sqlite.JDBC");
-            try (Connection con = DriverManager.getConnection(sqliteUrl(dbFile))) {
+            try (Connection con = openReadOnly(dbFile)) {
                 integrityOk = "ok".equalsIgnoreCase(integrityCheck(con));
                 if (!integrityOk) {
                     problems.add("SQLite PRAGMA integrity_check 未返回 ok");
@@ -391,8 +462,13 @@ public final class DevInstanceManager {
                 ? Paths.get(options.get("instance")).toAbsolutePath().normalize()
                 : defaultInstanceDir(root);
         Path backups = defaultBackupDir(root);
-        String language = options.getOrDefault("lang", DEFAULT_LANGUAGE);
+        String language = options.get("lang");
         boolean yes = options.containsKey("yes");
+        if (options.containsKey("root")
+                && (System.getProperty("daemon.erp.root") == null
+                || System.getProperty("daemon.erp.root").isBlank())) {
+            System.setProperty("daemon.erp.root", root.toString());
+        }
 
         try {
             int code = switch (command) {
@@ -413,6 +489,9 @@ public final class DevInstanceManager {
         } catch (UnsafeInstanceException e) {
             System.err.println("[拒绝] " + e.getMessage());
             System.exit(3);
+        } catch (InstanceBusyException e) {
+            System.err.println("[拒绝] " + e.getMessage());
+            System.exit(4);
         } catch (ConfirmationRequiredException e) {
             System.err.println("[拒绝] " + e.getMessage());
             System.exit(3);
@@ -427,10 +506,11 @@ public final class DevInstanceManager {
 
     private static int cmdInit(Path template, Path instance, String language) throws IOException {
         initialize(template, instance, language);
+        String effective = normalizeLanguage(language);
         System.out.println("[OK] 开发实例已创建");
         System.out.println("  实例目录: " + instance);
         System.out.println("  模板目录: " + template);
-        System.out.println("  语言/国家: " + normalizeLanguage(language) + "/" + countryForLanguage(language));
+        System.out.println("  语言/国家: " + effective + "/" + countryForLanguage(effective));
         printValidation(validate(instance));
         System.out.println("  默认管理员: admin / admin（模板初始口令，首次登录后请立即修改）");
         return 0;
@@ -450,11 +530,7 @@ public final class DevInstanceManager {
             System.out.println("[取消] 未执行重置。");
             return 3;
         }
-        String effectiveLanguage = language;
-        if (effectiveLanguage == null || effectiveLanguage.isBlank()) {
-            effectiveLanguage = readLanguage(instance);
-        }
-        Path backup = reset(template, instance, backups, effectiveLanguage, true);
+        Path backup = reset(template, instance, backups, language, true);
         System.out.println("[OK] 实例已重置");
         System.out.println("  备份目录: " + backup);
         printValidation(validate(instance));
@@ -497,6 +573,8 @@ public final class DevInstanceManager {
                     + ", work_centers=" + r.workCenterCount()
                     + ", warehouses=" + r.warehouseCount());
             System.out.println("  上游兼容版本: " + (r.upstreamVersion().isBlank() ? "(未知)" : r.upstreamVersion()));
+        } else if ("mysql".equalsIgnoreCase(r.databaseType())) {
+            System.out.println("  连接验证: 未执行（仅校验 MySQL 配置）");
         }
         if (!r.missingTables().isEmpty()) {
             System.out.println("  缺失表: " + r.missingTables());
@@ -540,7 +618,7 @@ public final class DevInstanceManager {
     }
 
     private static String requireValue(String[] args, int index, String option) {
-        if (index >= args.length || args[index].startsWith("--")) {
+        if (index >= args.length || args[index].startsWith("--") || args[index].isBlank()) {
             throw new IllegalArgumentException("参数 " + option + " 缺少取值");
         }
         return args[index];
@@ -559,20 +637,374 @@ public final class DevInstanceManager {
                 说明:
                   init   首次从 sf 模板创建开发实例；实例已存在时拒绝覆盖。
                   reset  先备份到 dev/backups，再重建实例；必须带 --yes 或在终端输入 yes。
-                  verify 执行 SQLite integrity_check，并校验用户、菜单、权限、组织等基础数据。
+                         未指定 --lang 时保留原实例语言；显式指定时才切换语言。
+                  verify 校验数据库类型与连接状态，执行 SQLite integrity_check，
+                         并校验用户、菜单、权限、组织等基础数据。
                   info   输出实例、配置与数据库位置。
+
+                退出码:
+                  0 成功；1 校验或执行失败；2 参数错误；3 需要确认或实例不安全；4 实例正在运行或被占用。
 
                 默认路径:
                   root     = 工程根目录（可通过 -Ddaemon.erp.root 覆盖）
                   template = <root>/sf
                   instance = <root>/dev/instance
                   backups  = <root>/dev/backups
+                  locks    = <root>/dev/locks（可通过 -Ddaemon.erp.lock.dir 覆盖）
                 """);
     }
 
     // ------------------------------------------------------------------
     // 内部实现
     // ------------------------------------------------------------------
+
+    private static void initializeInternal(Path template, Path instance, String lang, String instanceId)
+            throws IOException {
+        Path languageData = template.resolve("data").resolve(lang);
+        Path templateDb = languageData.resolve("bsdb.db");
+        if (!Files.isDirectory(template.resolve("data"))) {
+            throw new IOException("模板目录缺少 data: " + template.resolve("data"));
+        }
+        if (!Files.isRegularFile(templateDb)) {
+            throw new IOException("模板缺少语言数据库: " + templateDb + "，支持的语言: " + SUPPORTED_LANGUAGES);
+        }
+
+        if (Files.exists(instance)) {
+            if (!Files.isDirectory(instance)) {
+                throw new InstanceExistsException("实例路径已存在且不是目录: " + instance);
+            }
+            if (isDaemonInstance(instance) || containsDatabase(instance)) {
+                throw new InstanceExistsException("实例已存在，拒绝覆盖: " + instance
+                        + "。如需重建，请使用 reset（会先备份）。");
+            }
+            if (!isEmptyDirectory(instance)) {
+                throw new InstanceExistsException("实例目录非空，拒绝覆盖: " + instance
+                        + "。如需重建，请使用 reset（会先备份）。");
+            }
+        } else {
+            Files.createDirectories(instance);
+        }
+
+        copyDirectory(template.resolve("data"), instance.resolve("data"));
+        for (String dir : RUNTIME_DIRS) {
+            if ("data".equals(dir)) {
+                continue;
+            }
+            Path source = template.resolve(dir);
+            Path target = instance.resolve(dir);
+            Files.createDirectories(target);
+            if (Files.isDirectory(source)) {
+                copyDirectory(source, target);
+            }
+        }
+
+        copyOptionalFile(template.resolve("bslogging.properties"), instance.resolve("bslogging.properties"));
+        copyOptionalFile(template.getParent().resolve("scripts").resolve(".patch"), instance.resolve(".patch"));
+
+        writeConfig(instance, lang);
+        writeMarker(instance, template, lang, instanceId);
+
+        ValidationResult result = validate(instance);
+        if (!result.valid()) {
+            throw new IOException("实例初始化后校验失败: " + result.problems() + " 缺失表: " + result.missingTables());
+        }
+    }
+
+    private static Path backupLocked(Path instance, Path backups) throws IOException {
+        rejectSymlinks(instance);
+        Files.createDirectories(backups);
+        String base = instance.getFileName() + "-"
+                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT));
+        Path target = uniquePath(backups, base);
+        Path temp = backups.resolve(BACKUP_TEMP_PREFIX + base + "-" + UUID.randomUUID());
+        Files.createDirectory(temp);
+        try {
+            copyForBackup(instance, temp);
+            verifyBackup(instance, temp);
+            moveAtomically(temp, target);
+            return target;
+        } catch (IOException e) {
+            deleteRecursivelyQuietly(temp);
+            throw new IOException("备份失败: " + e.getMessage(), e);
+        }
+    }
+
+    private static Path uniquePath(Path directory, String base) {
+        Path target = directory.resolve(base);
+        int suffix = 1;
+        while (Files.exists(target)) {
+            target = directory.resolve(base + "-" + suffix++);
+        }
+        return target;
+    }
+
+    /**
+     * 复制实例目录；SQLite 数据库使用 VACUUM INTO 生成一致性快照，跳过 WAL/SHM 等易失文件。
+     */
+    private static void copyForBackup(Path source, Path target) throws IOException {
+        List<Path> databases = new ArrayList<>();
+        Files.walkFileTree(source, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+                if (Files.isSymbolicLink(dir)) {
+                    throw new UnsafeInstanceException("实例目录包含符号链接，拒绝备份: " + dir);
+                }
+                Files.createDirectories(target.resolve(source.relativize(dir)));
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if (Files.isSymbolicLink(file)) {
+                    throw new UnsafeInstanceException("实例目录包含符号链接，拒绝备份: " + file);
+                }
+                if (isSqliteSidecar(file)) {
+                    return FileVisitResult.CONTINUE;
+                }
+                if (isSqliteDatabase(file)) {
+                    databases.add(source.relativize(file));
+                    return FileVisitResult.CONTINUE;
+                }
+                Files.copy(file, target.resolve(source.relativize(file)),
+                        StandardCopyOption.COPY_ATTRIBUTES);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        for (Path relative : databases) {
+            snapshotSqlite(source.resolve(relative), target.resolve(relative));
+        }
+    }
+
+    private static void snapshotSqlite(Path source, Path target) throws IOException {
+        Files.createDirectories(target.getParent());
+        if (Files.exists(target)) {
+            Files.delete(target);
+        }
+        String escaped = target.toAbsolutePath().toString().replace("'", "''");
+        SQLiteConfig config = new SQLiteConfig();
+        try (Connection con = DriverManager.getConnection(sqliteUrl(source), config.toProperties());
+             Statement st = con.createStatement()) {
+            st.execute("PRAGMA busy_timeout=0;");
+            st.execute("VACUUM INTO '" + escaped + "'");
+        } catch (SQLException e) {
+            throw new IOException("SQLite 一致性备份失败: " + source + ": " + e.getMessage(), e);
+        }
+        requireIntegrity(target);
+    }
+
+    private static void verifyBackup(Path original, Path backup) throws IOException {
+        if (!Files.isRegularFile(backup.resolve(MARKER_FILE))) {
+            throw new IOException("备份校验失败，目标目录缺少标记文件: " + backup);
+        }
+        for (String dir : REQUIRED_BACKUP_DIRS) {
+            if (!Files.isDirectory(backup.resolve(dir))) {
+                throw new IOException("备份校验失败，缺少运行资源目录: " + backup.resolve(dir));
+            }
+        }
+        ValidationResult result = validate(backup);
+        if (!result.valid()) {
+            throw new IOException("备份校验失败: " + result.problems()
+                    + " 缺失表: " + result.missingTables());
+        }
+        List<Path> databases = new ArrayList<>();
+        try (var stream = Files.walk(backup)) {
+            stream.filter(Files::isRegularFile)
+                    .filter(DevInstanceManager::isSqliteDatabase)
+                    .forEach(databases::add);
+        }
+        for (Path db : databases) {
+            requireIntegrity(db);
+        }
+        if (!readLanguage(original).equalsIgnoreCase(result.language())) {
+            throw new IOException("备份校验失败，语言配置不一致: 原=" + readLanguage(original)
+                    + ", 备份=" + result.language());
+        }
+        if (!Objects.equals(readMarkerId(original), readMarkerId(backup))) {
+            throw new IOException("备份校验失败，实例 id 不一致");
+        }
+    }
+
+    /**
+     * 用目录移动替换实例。失败时尝试把旧实例移回原位置，保证原实例可继续使用。
+     */
+    static void installPreparedInstance(Path preparedDir, Path instanceDir) throws IOException {
+        Path prepared = preparedDir.toAbsolutePath().normalize();
+        Path instance = instanceDir.toAbsolutePath().normalize();
+        Path rollback = instance.getParent().resolve(ROLLBACK_PREFIX + UUID.randomUUID());
+        moveAtomically(instance, rollback);
+        try {
+            moveAtomically(prepared, instance);
+        } catch (IOException installError) {
+            try {
+                moveAtomically(rollback, instance);
+            } catch (IOException restoreError) {
+                installError.addSuppressed(restoreError);
+                throw new IOException("实例替换失败且自动恢复失败；原实例保留在 " + rollback, installError);
+            }
+            throw new IOException("实例替换失败，已恢复原实例", installError);
+        }
+        try {
+            deleteRecursively(rollback);
+        } catch (IOException e) {
+            System.err.println("[警告] 新实例已就绪，但旧实例目录清理失败: " + rollback
+                    + "（" + e.getMessage() + "）");
+        }
+    }
+
+    private static void requireDatabaseIdle(Path instance) throws IOException {
+        Map<String, String> cfg = readConfig(instance.resolve("bs.cfg"));
+        String dbType = cfg.getOrDefault("DBTYPE", "").trim();
+        if (!"sqlite".equalsIgnoreCase(dbType)) {
+            throw new DatabaseBusyException("仅支持对 SQLite 开发实例执行重置，当前 DBTYPE=" + dbType);
+        }
+        Path dbFile = resolveDatabaseFile(instance, cfg);
+        if (!Files.isRegularFile(dbFile)) {
+            throw new IOException("数据库文件不存在，拒绝重置: " + dbFile);
+        }
+        SQLiteConfig config = new SQLiteConfig();
+        try {
+            Class.forName("org.sqlite.JDBC");
+            try (Connection con = DriverManager.getConnection(sqliteUrl(dbFile), config.toProperties())) {
+                try (Statement st = con.createStatement()) {
+                    st.execute("PRAGMA busy_timeout=0;");
+                }
+                String journalMode = scalar(con, "PRAGMA journal_mode;");
+                if ("wal".equalsIgnoreCase(journalMode)) {
+                    try (Statement st = con.createStatement();
+                         ResultSet rs = st.executeQuery("PRAGMA wal_checkpoint(TRUNCATE);")) {
+                        if (rs.next() && rs.getInt(1) != 0) {
+                            throw new DatabaseBusyException(
+                                    "SQLite WAL 仍被其他连接占用（可能存在活动读/写事务），拒绝重置: " + dbFile);
+                        }
+                    }
+                }
+                try (Statement st = con.createStatement()) {
+                    st.execute("BEGIN EXCLUSIVE;");
+                    try {
+                        st.execute("ROLLBACK;");
+                    } catch (SQLException ignored) {
+                        // 回滚失败不影响拒绝/继续流程，连接关闭时 SQLite 会结束事务
+                    }
+                }
+            }
+        } catch (DatabaseBusyException e) {
+            throw e;
+        } catch (SQLException e) {
+            throw new DatabaseBusyException(
+                    "无法确认 SQLite 数据库处于安全状态，拒绝重置: " + e.getMessage(), e);
+        } catch (ClassNotFoundException e) {
+            throw new IOException("未找到 SQLite JDBC 驱动 org.sqlite.JDBC", e);
+        }
+    }
+
+    private static Path resolveDatabaseFile(Path instance, Map<String, String> cfg) throws IOException {
+        String dbValue = cfg.getOrDefault("DB", "").trim();
+        if (dbValue.isBlank()) {
+            throw new IOException("bs.cfg 未配置 DB，拒绝操作");
+        }
+        Path dbFile = instance.resolve(dbValue).normalize();
+        if (!dbFile.startsWith(instance)) {
+            throw new UnsafeInstanceException("数据库路径越出实例目录: " + dbValue);
+        }
+        Path realInstance = instance.toRealPath();
+        if (Files.exists(dbFile)) {
+            Path realDb = dbFile.toRealPath();
+            if (!realDb.startsWith(realInstance)) {
+                throw new UnsafeInstanceException("数据库路径经符号链接越出实例目录: " + dbValue);
+            }
+            return realDb;
+        }
+        return dbFile;
+    }
+
+    private static Path requireTemplate(Path templateDir) throws IOException {
+        Path template = templateDir.toAbsolutePath().normalize();
+        if (!Files.isDirectory(template)) {
+            throw new IOException("模板目录不存在: " + template);
+        }
+        return template;
+    }
+
+    private static Path requireWritableInstance(Path instanceDir) throws IOException {
+        Path instance = instanceDir.toAbsolutePath().normalize();
+        if (!Files.isDirectory(instance)) {
+            throw new IOException("实例不存在，无法重置: " + instance + "。首次创建请使用 init。");
+        }
+        if (Files.isSymbolicLink(instance)) {
+            throw new UnsafeInstanceException("拒绝重置符号链接实例目录: " + instance);
+        }
+        if (!isDaemonInstance(instance)) {
+            throw new UnsafeInstanceException("拒绝重置: " + instance + " 缺少 " + MARKER_FILE
+                    + " 标记，不是 DaemonERP 开发实例。");
+        }
+        return instance;
+    }
+
+    private static void ensureResetPaths(Path template, Path instance, Path backups) throws IOException {
+        Path realTemplate = canonicalPath(template);
+        Path realInstance = canonicalPath(instance);
+        Path realBackups = canonicalPath(backups);
+        Path lockDir = canonicalPath(lockRoot(instance));
+        ensureSeparated(realTemplate, realInstance, "模板目录", "实例目录");
+        ensureSeparated(realInstance, realBackups, "实例目录", "备份目录");
+        ensureSeparated(realInstance, lockDir, "实例目录", "锁目录");
+        ensureSeparated(realBackups, lockDir, "备份目录", "锁目录");
+    }
+
+    private static void ensureNotOverlapping(Path first, Path second, String firstLabel, String secondLabel)
+            throws IOException {
+        ensureSeparated(canonicalPath(first), canonicalPath(second), firstLabel, secondLabel);
+    }
+
+    /**
+     * 将路径规范化为真实路径；路径尚不存在时，对最近的存在祖先取真实路径后拼接剩余部分，
+     * 避免 macOS /var 与 /private/var 之类的符号链接导致前缀比较失效。
+     */
+    private static Path canonicalPath(Path path) throws IOException {
+        Path normalized = path.toAbsolutePath().normalize();
+        List<Path> suffix = new ArrayList<>();
+        Path existing = normalized;
+        while (existing != null && !Files.exists(existing)) {
+            suffix.add(0, existing.getFileName());
+            existing = existing.getParent();
+        }
+        if (existing == null) {
+            return normalized;
+        }
+        Path real = existing.toRealPath();
+        for (Path name : suffix) {
+            real = real.resolve(name);
+        }
+        return real;
+    }
+
+    private static void ensureSeparated(Path first, Path second, String firstLabel, String secondLabel)
+            throws UnsafeInstanceException {
+        if (first.equals(second) || first.startsWith(second) || second.startsWith(first)) {
+            throw new UnsafeInstanceException(firstLabel + "与" + secondLabel + "不能相同或互相包含: "
+                    + first + " / " + second);
+        }
+    }
+
+    private static void rejectSymlinks(Path root) throws IOException {
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+                if (Files.isSymbolicLink(dir)) {
+                    throw new UnsafeInstanceException("实例目录包含符号链接，拒绝操作: " + dir);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if (Files.isSymbolicLink(file)) {
+                    throw new UnsafeInstanceException("实例目录包含符号链接，拒绝操作: " + file);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
 
     private static void writeConfig(Path instance, String language) throws IOException {
         String country = countryForLanguage(language);
@@ -590,12 +1022,19 @@ public final class DevInstanceManager {
         Files.writeString(instance.resolve("bs.cfg"), content, StandardCharsets.UTF_8);
     }
 
-    private static void writeMarker(Path instance, Path template, String language) throws IOException {
+    private static void writeMarker(Path instance, Path template, String language, String instanceId)
+            throws IOException {
         String content = "version=1\n"
+                + "id=" + instanceId + "\n"
                 + "created=" + LocalDateTime.now() + "\n"
                 + "language=" + language + "\n"
                 + "template=" + template + "\n";
         Files.writeString(instance.resolve(MARKER_FILE), content, StandardCharsets.UTF_8);
+    }
+
+    private static String readMarkerId(Path instance) {
+        String id = readMarker(instance).getProperty("id");
+        return (id == null || id.isBlank()) ? null : id.trim();
     }
 
     private static Properties readMarker(Path instance) {
@@ -609,6 +1048,44 @@ public final class DevInstanceManager {
             }
         }
         return properties;
+    }
+
+    private static String instanceToken(Path instance) {
+        String id = readMarkerId(instance);
+        if (id != null) {
+            return "id-" + id;
+        }
+        return "path-" + sha256Hex(instance.toString());
+    }
+
+    private static Path lockRoot(Path instance) {
+        String prop = System.getProperty(LOCK_DIR_PROPERTY);
+        if (prop != null && !prop.isBlank()) {
+            return Paths.get(prop).toAbsolutePath().normalize();
+        }
+        String root = System.getProperty("daemon.erp.root");
+        if (root == null || root.isBlank()) {
+            root = System.getenv("DAEMON_ERP_ROOT");
+        }
+        if (root != null && !root.isBlank()) {
+            return Paths.get(root).toAbsolutePath().normalize().resolve("dev").resolve("locks");
+        }
+        Path parent = instance.getParent();
+        return (parent == null ? instance : parent).resolve(".daemon-erp-locks");
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : hash) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("无法计算实例路径摘要", e);
+        }
     }
 
     private static Map<String, String> readConfig(Path configFile) {
@@ -631,6 +1108,30 @@ public final class DevInstanceManager {
             // 校验结果会报告缺少配置
         }
         return values;
+    }
+
+    private static void validateMysqlConfig(Map<String, String> cfg, List<String> problems) {
+        String ip = cfg.getOrDefault("IP", "").trim();
+        if (ip.isBlank()) {
+            problems.add("MySQL 配置缺少 IP");
+        }
+        String db = cfg.getOrDefault("DB", "").trim();
+        if (db.isBlank()) {
+            problems.add("MySQL 配置缺少数据库名 DB");
+        }
+        String driver = cfg.getOrDefault("DRIVER", "").trim();
+        if (!driver.toLowerCase(Locale.ROOT).contains("mysql")) {
+            problems.add("MySQL 配置的 DRIVER 不是 MySQL 驱动: " + driver);
+        }
+        String port = cfg.getOrDefault("PORT", "").trim();
+        try {
+            int value = Integer.parseInt(port);
+            if (value < 1 || value > 65535) {
+                problems.add("MySQL 端口超出范围: " + port);
+            }
+        } catch (NumberFormatException e) {
+            problems.add("MySQL 端口不是有效数字: " + port);
+        }
     }
 
     private static String normalizeLanguage(String language) {
@@ -707,6 +1208,65 @@ public final class DevInstanceManager {
         });
     }
 
+    private static void deleteRecursivelyQuietly(Path root) {
+        try {
+            deleteRecursively(root);
+        } catch (IOException e) {
+            System.err.println("[警告] 临时目录清理失败: " + root + "（" + e.getMessage() + "）");
+        }
+    }
+
+    private static void moveAtomically(Path source, Path target) throws IOException {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(source, target);
+        }
+    }
+
+    private static boolean isSqliteSidecar(Path file) {
+        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        return name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal");
+    }
+
+    private static boolean isSqliteDatabase(Path file) {
+        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (!(name.endsWith(".db") || name.endsWith(".sqlite") || name.endsWith(".sqlite3"))) {
+            return false;
+        }
+        try (var in = Files.newInputStream(file)) {
+            byte[] header = new byte[16];
+            int read = in.read(header);
+            return read == 16 && "SQLite format 3\u0000".equals(new String(header, StandardCharsets.US_ASCII));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static Connection openReadOnly(Path dbFile) throws SQLException {
+        SQLiteConfig config = new SQLiteConfig();
+        config.setReadOnly(true);
+        Connection con = DriverManager.getConnection(sqliteUrl(dbFile), config.toProperties());
+        try (Statement st = con.createStatement()) {
+            st.execute("PRAGMA busy_timeout=1000;");
+        } catch (SQLException e) {
+            con.close();
+            throw e;
+        }
+        return con;
+    }
+
+    private static void requireIntegrity(Path dbFile) throws IOException {
+        try (Connection con = openReadOnly(dbFile)) {
+            String result = integrityCheck(con);
+            if (!"ok".equalsIgnoreCase(result)) {
+                throw new IOException("SQLite 完整性检查失败: " + dbFile + " -> " + result);
+            }
+        } catch (SQLException e) {
+            throw new IOException("SQLite 完整性检查失败: " + dbFile + ": " + e.getMessage(), e);
+        }
+    }
+
     private static String sqliteUrl(Path dbFile) {
         return "jdbc:sqlite:" + dbFile.toAbsolutePath().toString().replace('\\', '/');
     }
@@ -753,6 +1313,13 @@ public final class DevInstanceManager {
         }
     }
 
+    private static ValidationResult invalidResult(Path instance, Path dbFile, String dbType, String language,
+                                                  boolean configOk, List<String> missingTables,
+                                                  List<String> problems, List<String> notes) {
+        return new ValidationResult(instance, dbFile, dbType, language, configOk, false, false,
+                0, 0, 0, 0, 0, 0, 0, 0, "", missingTables, problems, notes);
+    }
+
     // ------------------------------------------------------------------
     // 结果与异常类型
     // ------------------------------------------------------------------
@@ -792,7 +1359,48 @@ public final class DevInstanceManager {
                 return integrityOk && adminUserPresent
                         && menuCount > 0 && permissionCount > 0 && siteCount > 0;
             }
-            return true;
+            return "mysql".equalsIgnoreCase(databaseType);
+        }
+    }
+
+    /**
+     * 实例互斥锁。held() 为 false 表示锁已被运行中的实例或其他操作占用。
+     */
+    public static final class InstanceLock implements AutoCloseable {
+        private final FileChannel channel;
+        private final FileLock lock;
+        private final Path lockFile;
+
+        private InstanceLock(FileChannel channel, FileLock lock, Path lockFile) {
+            this.channel = channel;
+            this.lock = lock;
+            this.lockFile = lockFile;
+        }
+
+        public boolean held() {
+            return lock != null;
+        }
+
+        public Path lockFile() {
+            return lockFile;
+        }
+
+        @Override
+        public void close() {
+            try {
+                if (lock != null) {
+                    lock.release();
+                }
+            } catch (IOException ignored) {
+                // 进程退出时操作系统会释放文件锁
+            }
+            if (channel != null) {
+                try {
+                    channel.close();
+                } catch (IOException ignored) {
+                    // 同上
+                }
+            }
         }
     }
 
@@ -811,6 +1419,23 @@ public final class DevInstanceManager {
     public static class UnsafeInstanceException extends IOException {
         public UnsafeInstanceException(String message) {
             super(message);
+        }
+    }
+
+    public static class InstanceBusyException extends IOException {
+        public InstanceBusyException(String message) {
+            super(message);
+        }
+    }
+
+    public static class DatabaseBusyException extends InstanceBusyException {
+        public DatabaseBusyException(String message) {
+            super(message);
+        }
+
+        public DatabaseBusyException(String message, Throwable cause) {
+            super(message);
+            initCause(cause);
         }
     }
 }

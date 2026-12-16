@@ -1,5 +1,6 @@
 package com.daemon.erp;
 
+import com.daemon.erp.legacy.context.LegacyRuntimeContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,6 +15,7 @@ import java.net.http.HttpResponse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -59,6 +61,18 @@ class DaemonErpApplicationTests {
         HttpResponse<String> response = get("/api/system/not-found");
 
         assertEquals(404, response.statusCode());
+    }
+
+    @Test
+    void legacyLayerDoesNotLeakNativeInfrastructureIntoSpringBoot() {
+        assertEquals(0, applicationContext.getBeanNamesForType(LegacyRuntimeContext.class).length,
+                "未配置原生实例时，兼容层上下文不应自动成为 Spring Bean");
+        assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("org.eclipse.jetty.server.Server"),
+                "不得引入原生 Jetty 服务");
+        assertThrows(ClassNotFoundException.class,
+                () -> Class.forName("javax.servlet.Servlet"),
+                "不得把 javax.servlet 体系带入 Spring Boot");
     }
 
     private HttpResponse<String> get(String path) throws Exception {

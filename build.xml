@@ -49,14 +49,20 @@ includeantruntime="false" debug="true">
      </target>
 
 
-     <!--Creates the deployable jar file  -->
+     <!--Creates the deployable jar file.
+         The jar contains DaemonERP classes and resources only; third-party jars are copied
+         into ${dist.dir}. Launch it with an explicit classpath from a development instance:
+           cd <instance>
+           java -cp "<root>/test/dist/daemon-erp.jar:<root>/test/dist/*" \
+                com.daemon.erp.dev.DaemonErpLauncher
+         "java -jar" alone is not supported because the dependencies are external. -->
      <target name="jar" depends="compile">
          <jar destfile="${dist.dir}/daemon-erp.jar" basedir="${build.dir}">
                 <fileset dir="${src.dir}"
 includes="images/**/*.png,images/**/*.gif,resources/**/*.properties" />
                 <!--    <fileset dir="${lib.dir}" includes="**/*.jar"/> -->
              <manifest>
-                 <attribute name="Main-Class" value="bsmf" />
+                 <attribute name="Main-Class" value="com.daemon.erp.dev.DaemonErpLauncher" />
              </manifest>
          </jar>
      </target>

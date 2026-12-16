@@ -70,7 +70,17 @@ target/
 
 ### 2.4 Ant 与 NetBeans
 
-- 根目录 `build.xml` 保留，作为原生 Ant 兼容构建；`JDK` 属性需由使用者设置为本机 JDK 路径。
+- 根目录 `build.xml` 保留，作为原生 Ant 兼容构建；`JDK` 属性需由使用者设置为本机 JDK 路径，例如 `ant -DJDK="$(/usr/libexec/java_home -v 21)" main`。
+- Ant 产物 `test/dist/daemon-erp.jar` 的 `Main-Class` 为 `com.daemon.erp.dev.DaemonErpLauncher`；jar 本身不包含第三方依赖，`lib` 下的 jar 会被复制到 `test/dist`。
+- 支持的启动方式（工作目录必须是开发实例目录）：
+
+  ```bash
+  cd dev/instance
+  java -cp "<project>/test/dist/daemon-erp.jar:<project>/test/dist/*" \
+       com.daemon.erp.dev.DaemonErpLauncher
+  ```
+
+  `java -jar test/dist/daemon-erp.jar` 无法加载外部依赖，不作为受支持入口。
 - `nbproject/project.properties` 保留 NetBeans 工程；已修正 JasperReports 引用为实际存在的 `lib/jasperreports-6.20.6.jar`。
 - `scripts/build.xml` 为历史发行脚本，已标记为兼容参考，并将构建机绝对路径改为 `${java.home}` 与工程相对目录。
 
@@ -103,7 +113,8 @@ scripts/dev/start.sh --diagnose
 ```text
 dev/
 ├── instance/             # 长期开发实例（.gitignore 忽略）
-└── backups/              # reset 生成的备份（.gitignore 忽略）
+├── backups/              # reset 生成的备份（.gitignore 忽略）
+└── locks/                # 实例运行锁（.gitignore 忽略）
 ```
 
 实例目录包含：
@@ -124,18 +135,24 @@ scripts/dev/start.sh                 # 启动 Swing
 scripts/dev/verify.sh                # SQLite 完整性 + 基础数据校验
 scripts/dev/reset.sh                 # 交互确认后备份并重建
 scripts/dev/reset.sh --yes           # 非交互确认
+scripts/dev/reset.sh --yes --lang en # 重置并显式切换语言
 ```
+
+`reset` 未指定 `--lang` 时保留原实例语言；显式指定时才切换。
 
 Windows 对应 `scripts/dev/*.bat`，路径均使用引号处理空格。
 
 ### 4.3 安全规则
 
 - `init` 在实例目录已存在、已有 `bsdb.db` 或无 `.daemon-erp-instance` 标记时拒绝覆盖。
-- `reset` 必须显式确认；先复制到 `dev/backups/<instance>-<timestamp>`，再删除并重建。
-- `reset` 只允许操作带标记文件的实例，避免误删任意目录。
+- 启动、初始化、备份、重置共用实例锁（`dev/locks/<instance-id>.lock`）；正常运行中的实例执行 reset 会以退出码 4 被拒绝。
+- `reset` 必须显式确认；先检查 SQLite 活动事务/独占访问，再用 `VACUUM INTO` 生成一致性备份。
+- 备份会校验 SQLite 完整性、配置与必要运行资源；备份失败时立即终止重置。
+- 新实例在实例同级的临时目录初始化并校验，再通过目录移动原子替换；替换失败时恢复原实例。
+- `reset` 只允许操作带标记文件的实例，并拒绝模板、实例、备份目录互相重叠及符号链接路径。
 - 正常启动、编译和测试不执行任何删除或重置数据库的动作。
 - 测试只使用 JUnit `@TempDir` 数据库副本，不写入 `sf/` 与 `dev/instance`。
-- `verify` 执行 `PRAGMA integrity_check`，并检查 `user_mstr`、`menu_mstr`、`menu_tree`、`perm_mstr`、`site_mstr`、`item_mstr`、`ov_ctrl`。
+- `verify` 校验数据库类型（sqlite/mysql）与配置；SQLite 执行真实连接和 `PRAGMA integrity_check`，检查 `user_mstr`、`menu_mstr`、`menu_tree`、`perm_mstr`、`site_mstr`、`item_mstr`、`ov_ctrl`；MySQL 仅做配置检查，输出明确标注“连接未验证”。
 
 ### 4.4 首次登录提示
 
@@ -159,6 +176,11 @@ mvn test
 | `DatabaseSafetyTest` | 事务提交/回滚、完整性检查、启动诊断只读性、口令不落日志、非法语言 |
 | `SecurityBaselineTest` | `.gitignore`、示例配置、私钥/令牌特征、构建文件私人路径、自动更新目标边界 |
 | `JasperReportConsistencyTest` | 91 份已编译报表可加载、无私人路径、源模板例外说明 |
+| `DevInstanceSafetyTest` | 运行锁互斥、活动 SQLite 写事务拒绝重置、并发锁、一致性备份、模板损坏回滚、语言保留、路径重叠/符号链接拒绝 |
+| `DevInstanceVerifyTest` | SQLite 合法/缺失/损坏配置、未知与空白 DBTYPE、MySQL 配置校验与连接未验证说明 |
+| `DevInstanceCliTest` | 真实 CLI 初始化默认英文、中文重置保留语言、显式切换英文、非法语言拒绝、verify 非零退出码 |
+| `DevInstanceInstallTest` | 实例替换失败回滚、替换成功后旧目录清理 |
+| `MainFrameStateTest` | MainFrame 静态状态保存/恢复与临时数据源关闭 |
 
 测试使用真实 SQLite JDBC 与真实原生 Java 业务方法，不使用无条件通过或仅检查文件存在的断言。
 

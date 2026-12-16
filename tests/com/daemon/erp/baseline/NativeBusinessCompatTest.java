@@ -8,6 +8,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,44 +22,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 原生业务兼容测试：直接调用现有 com.blueseer 业务方法，验证主数据查询与登录初始化数据。
  *
  * 通过把 MainFrame 的静态连接参数指向临时数据库副本来避免依赖 GUI 和开发实例。
+ * 该类依赖 MainFrame 全局静态状态，显式声明为同线程执行，避免与其他测试相互污染。
  */
+@Execution(ExecutionMode.SAME_THREAD)
 class NativeBusinessCompatTest {
 
     @TempDir
     static Path tempDir;
 
-    private static String originalUrl;
-    private static String originalDb;
-    private static String originalUser;
-    private static String originalPass;
-    private static boolean originalRemote;
+    private static MainFrameState originalState;
 
     @BeforeAll
     static void setUp() throws Exception {
         Path db = TestSupport.copyTemplateDb(tempDir, "en");
-        originalUrl = MainFrame.url;
-        originalDb = MainFrame.db;
-        originalUser = MainFrame.user;
-        originalPass = MainFrame.pass;
-        originalRemote = MainFrame.remoteDB;
-
-        MainFrame.ds = null;
-        MainFrame.url = "jdbc:sqlite:";
-        MainFrame.db = db.toAbsolutePath().toString().replace('\\', '/');
-        MainFrame.user = "";
-        MainFrame.pass = "";
-        MainFrame.remoteDB = false;
-        MainFrame.isSSHConnected = false;
+        originalState = MainFrameState.capture();
+        try {
+            originalState.installSqlite(db);
+        } catch (RuntimeException e) {
+            originalState.restore();
+            throw e;
+        }
     }
 
     @AfterAll
     static void tearDown() {
-        MainFrame.ds = null;
-        MainFrame.url = originalUrl;
-        MainFrame.db = originalDb;
-        MainFrame.user = originalUser;
-        MainFrame.pass = originalPass;
-        MainFrame.remoteDB = originalRemote;
+        if (originalState == null) {
+            return;
+        }
+        originalState.restore();
+        assertEquals(originalState.url(), MainFrame.url, "测试后必须恢复 MainFrame.url");
+        assertEquals(originalState.db(), MainFrame.db, "测试后必须恢复 MainFrame.db");
+        assertEquals(originalState.user(), MainFrame.user, "测试后必须恢复 MainFrame.user");
+        assertEquals(originalState.pass(), MainFrame.pass, "测试后必须恢复 MainFrame.pass");
+        assertEquals(originalState.remoteDB(), MainFrame.remoteDB, "测试后必须恢复 MainFrame.remoteDB");
+        assertEquals(originalState.sshConnected(), MainFrame.isSSHConnected,
+                "测试后必须恢复 MainFrame.isSSHConnected");
+        assertTrue(MainFrame.ds == originalState.dataSource(), "测试后必须恢复 MainFrame.ds");
     }
 
     @Test
